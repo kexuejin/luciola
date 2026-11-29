@@ -7,6 +7,8 @@
 - Full RFC 5780 mapping/filtering classification was not obtained on either side; both remain `Unknown`.
 - Signaling: staging Worker `0.11.0-local.1-staging` through a temporary public tunnel because the carrier network could not reach `*.workers.dev` directly.
 - Result: Firefly WAN session established as `relay_forwarded`; a unique 41-byte marker was received on the Mac peer and decoded byte-for-byte with the Redmi origin node id.
+- Production retest: the final mobile build against production Worker `4c4b3292-7907-49dd-8da4-4fa05b972c54` repeated the same exact-marker relay transfer successfully.
+- Final epoch-hardening retest: with server realignment preserved and a one-shot local epoch retry, marker `FIREFLY_WAN_FINAL_EPOCH_OK` again arrived byte-for-byte over `relay_forwarded`.
 - Direct hole punch was not observed on this network profile. A 5-second punch window fell back to relay; a 30-second experiment timed out waiting for a peer route decision and was reverted.
 
 | Profile | mapping | filtering | classification | punch outcome | relay used | notes |

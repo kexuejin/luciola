@@ -11,7 +11,7 @@ import {
   validateParams,
   verifyEd25519,
 } from "./auth.js";
-import { notifyPeerOnlineWhenReady, sendSafely } from "./peer-online.js";
+import { notifyPeerOnlineWhenReady, sendSafely, shouldNotifyPeerOnline } from "./peer-online.js";
 
 /**
  * Frames that arrive while the room holds fewer than two sockets are stored
@@ -144,6 +144,7 @@ export class RendezvousRoom extends DurableObject {
     await this.ctx.storage.put(replayKey, now);
 
     const sockets = this.ctx.getWebSockets();
+    const notifyPeer = shouldNotifyPeerOnline(sockets.length);
     if (sockets.length >= 2) {
       return new Response("Room is full (max 2 peers)", { status: 409 });
     }
@@ -191,7 +192,9 @@ export class RendezvousRoom extends DurableObject {
       webSocket: client,
       headers: { "x-luciola-epoch": String(currentEpoch(now)) },
     });
-    this.ctx.waitUntil(notifyPeerOnlineWhenReady(this.ctx));
+    if (notifyPeer) {
+      this.ctx.waitUntil(notifyPeerOnlineWhenReady(this.ctx));
+    }
     return response;
   }
 

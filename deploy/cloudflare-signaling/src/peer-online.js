@@ -8,6 +8,11 @@ export function sendSafely(socket, payload) {
   }
 }
 
+/** Only the second join schedules a notifier; the first join's poll could otherwise duplicate it. */
+export function shouldNotifyPeerOnline(existingSocketCount) {
+  return existingSocketCount === 1;
+}
+
 /**
  * acceptWebSocket() does not make the new socket visible to getWebSockets()
  * until after the upgrade response is returned. Poll briefly after the response

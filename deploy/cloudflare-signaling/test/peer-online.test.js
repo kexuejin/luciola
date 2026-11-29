@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { notifyPeerOnlineWhenReady } = await import('../src/peer-online.js');
+const { notifyPeerOnlineWhenReady, shouldNotifyPeerOnline } = await import('../src/peer-online.js');
 
 function socket(peer) {
   return {
@@ -11,6 +11,12 @@ function socket(peer) {
     deserializeAttachment() { return { peer }; },
   };
 }
+
+test('only the second join schedules a peer_online notifier', () => {
+  assert.equal(shouldNotifyPeerOnline(0), false);
+  assert.equal(shouldNotifyPeerOnline(1), true);
+  assert.equal(shouldNotifyPeerOnline(2), false);
+});
 
 test('peer_online waits until the accepted socket is visible after upgrade', async () => {
   const first = socket('peer-a');
