@@ -51,6 +51,26 @@ primary one is cited.
 > registry must pin the **git commit**, not a version number:
 > `{ git = "https://github.com/kexuejin/luciola", rev = "<sha>" }`.
 
+## [Unreleased]
+
+### Added
+
+- **Native IPv6 WAN data plane.** `gather_traversal_session` now binds one
+  dual-stack UDP socket (`[::]` with `IPV6_V6ONLY` cleared) and reuses it for
+  STUN, hole punching and the ARQ data plane, so peers that both have a global
+  IPv6 unicast address can punch a direct path without NAT mapping. When
+  dual-stack binding is unavailable the socket falls back to IPv4-only, logs
+  the reason, and advertises no IPv6 candidate.
+
+### Changed
+
+- **IPv4 STUN is preserved on the dual-stack socket.** WAN gathering calls
+  crate-private `query_public_address_v4` / `probe_nat_behavior_v4`, so the
+  `srflx` candidate still describes the IPv4 NAT mapping older peers expect;
+  public STUN entry points keep their previous socket-family behaviour.
+  IPv4-mapped receive sources are canonicalised before strict source
+  comparison, and the handshake diagnostic address stays plain IPv4.
+
 ## [0.12.0] — 2026-11-25
 
 Changes landed on top of `0.11.0`, carried by c524ebc (hardening), a971e0e

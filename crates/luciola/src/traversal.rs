@@ -5,6 +5,13 @@
 //! address is only valid for the exact local binding that produced it; binding
 //! a second socket (or dropping the first) invalidates the mapping the peer
 //! was told to dial.
+//!
+//! That socket is bound dual-stack (`[::]` with `IPV6_V6ONLY` cleared) so the
+//! same port can reach native IPv6 peers and IPv4 peers (through IPv4-mapped
+//! destinations). Where dual-stack UDP is unavailable the socket falls back to
+//! IPv4-only and no IPv6 candidate is advertised. STUN remains an IPv4 probe on
+//! this socket so the existing `srflx` candidate keeps describing the IPv4 NAT
+//! mapping every older peer expects.
 
 use crate::link::{race_connect, RaceConfig, RaceOutcome};
 pub use crate::stun::{NatClassification, NatFilteringBehavior, NatMappingBehavior, NatReport};
@@ -101,13 +108,19 @@ pub async fn gather_traversal_session(
     tcp_port: u16,
     stun_server: Option<&str>,
 ) -> std::io::Result<TraversalSession> {
+    let socket = Arc::new(bind_wan_udp_socket().await?);
+    let dual_stack = socket.local_addr().map(|a| a.is_ipv6()).unwrap_or(false);
+    let udp_port = socket.local_addr().map(|a| a.port()).unwrap_or(0);
+
     let mut lan_ipv4 = Vec::new();
     let mut ipv6_gua = Vec::new();
     for addr in luciola_net::NetworkDetector::local_candidate_addresses() {
         if addr.contains(':') {
-            if let Some(scope) = luciola_ip::get_ipv6_scope(&addr) {
-                if matches!(scope, luciola_ip::Ipv6Scope::Global) {
-                    ipv6_gua.push(addr);
+            if dual_stack {
+                if let Some(scope) = luciola_ip::get_ipv6_scope(&addr) {
+                    if matches!(scope, luciola_ip::Ipv6Scope::Global) {
+                        ipv6_gua.push(addr);
+                    }
                 }
             }
         } else {
@@ -115,31 +128,31 @@ pub async fn gather_traversal_session(
         }
     }
 
-    let socket = Arc::new(UdpSocket::bind("0.0.0.0:0").await?);
-    let udp_port = socket.local_addr().map(|a| a.port()).unwrap_or(0);
-
     let servers: Vec<&str> = match stun_server {
         Some(s) => vec![s],
         None => crate::stun::DEFAULT_STUN_SERVERS.to_vec(),
     };
     let (srflx, nat_type) = match tokio::time::timeout(
         Duration::from_millis(1500),
-        crate::stun::probe_nat_behavior(&socket, &servers),
+        crate::stun::probe_nat_behavior_v4(&socket, &servers),
     )
     .await
     {
         Ok(Ok(report)) => (
-            report.reflexive_addr.map(|a| a.to_string()),
+            report
+                .reflexive_addr
+                .map(canonical_socket_addr)
+                .map(|a| a.to_string()),
             report.classification() as u8,
         ),
         _ => {
             let addr = match tokio::time::timeout(
                 Duration::from_millis(1000),
-                crate::stun::query_public_address(&socket, &servers),
+                crate::stun::query_public_address_v4(&socket, &servers),
             )
             .await
             {
-                Ok(Ok(a)) => Some(a.to_string()),
+                Ok(Ok(a)) => Some(canonical_socket_addr(a).to_string()),
                 _ => None,
             };
             (addr, 0)
@@ -212,6 +225,60 @@ pub fn peer_udp_targets(candidates: &TraversalCandidates) -> Vec<SocketAddr> {
     }
     targets
 }
+
+/// Adapt peer targets to the local WAN socket capability. A dual-stack `[::]`
+/// socket reaches IPv4 through IPv4-mapped IPv6 destinations (required on
+/// Windows); an IPv4-only fallback drops IPv6 targets.
+pub(crate) fn peer_udp_targets_for_socket(
+    candidates: &TraversalCandidates,
+    local: SocketAddr,
+) -> Vec<SocketAddr> {
+    peer_udp_targets(candidates)
+        .into_iter()
+        .filter_map(|target| match (local, target) {
+            (SocketAddr::V6(_), SocketAddr::V4(v4)) => {
+                let mapped = v4.ip().to_ipv6_mapped();
+                Some(SocketAddr::V6(std::net::SocketAddrV6::new(
+                    mapped,
+                    v4.port(),
+                    0,
+                    0,
+                )))
+            }
+            (SocketAddr::V4(_), SocketAddr::V6(_)) => None,
+            (_, target) => Some(target),
+        })
+        .collect()
+}
+
+/// Bind one WAN UDP socket that can serve both IPv4 STUN/srflx and native IPv6
+/// candidates. Falls back to IPv4-only where dual-stack UDP is unavailable.
+pub(crate) async fn bind_wan_udp_socket() -> std::io::Result<UdpSocket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let dual = tokio::task::spawn_blocking(move || {
+        let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
+        socket.set_only_v6(false)?;
+        if socket.only_v6()? {
+            return Err(std::io::Error::other(
+                "dual-stack UDP did not clear IPV6_V6ONLY",
+            ));
+        }
+        socket.set_nonblocking(true)?;
+        socket.bind(&std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, 0)).into())?;
+        UdpSocket::from_std(socket.into())
+    })
+    .await
+    .map_err(std::io::Error::other)?;
+    match dual {
+        Ok(socket) => Ok(socket),
+        Err(err) => {
+            tracing::warn!(?err, "dual-stack WAN UDP unavailable; falling back to IPv4");
+            UdpSocket::bind("0.0.0.0:0").await
+        }
+    }
+}
+
+pub(crate) use crate::stun::canonical_socket_addr;
 
 /// TCP host candidates for LAN Happy Eyeballs (no ports; `race_connect`
 /// appends the secure TCP port itself).
@@ -293,6 +360,70 @@ mod tests {
         );
         // The classic bug: srflx port must not collapse onto the TCP/UDP port.
         assert_eq!(targets.last().unwrap().port(), 45678);
+    }
+
+    #[test]
+    fn target_shaping_maps_ipv4_only_for_dual_stack() {
+        let dual = peer_udp_targets_for_socket(&sample(), "[::]:0".parse().unwrap());
+        assert_eq!(dual[0], "[2408:8248::1]:43210".parse().unwrap());
+        assert_eq!(dual[1], "[::ffff:192.168.1.50]:43210".parse().unwrap());
+        assert_eq!(
+            dual.last().unwrap(),
+            &"[::ffff:203.0.113.10]:45678".parse().unwrap()
+        );
+
+        let v4 = peer_udp_targets_for_socket(&sample(), "0.0.0.0:0".parse().unwrap());
+        assert!(v4.iter().all(|a| a.is_ipv4()));
+        assert_eq!(v4.len(), 3);
+        assert_eq!(v4.last().unwrap().port(), 45678);
+    }
+
+    #[tokio::test]
+    async fn wan_udp_socket_uses_one_port_for_both_families() {
+        let socket = bind_wan_udp_socket().await.unwrap();
+        let local = socket.local_addr().unwrap();
+        if !local.is_ipv6() {
+            eprintln!("skip: dual-stack UDP unavailable; IPv4 fallback active");
+            return;
+        }
+        let port = local.port();
+        let v4_peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let v6_peer = match UdpSocket::bind("[::1]:0").await {
+            Ok(peer) => peer,
+            Err(err) => {
+                eprintln!("skip: IPv6 loopback unavailable: {err}");
+                return;
+            }
+        };
+        let v4_local = v4_peer.local_addr().unwrap();
+        let std::net::IpAddr::V4(v4_ip) = v4_local.ip() else {
+            unreachable!("bound to 127.0.0.1")
+        };
+        let v4_target = std::net::SocketAddr::V6(std::net::SocketAddrV6::new(
+            v4_ip.to_ipv6_mapped(),
+            v4_local.port(),
+            0,
+            0,
+        ));
+        socket.send_to(b"v4", v4_target).await.unwrap();
+        let mut buf = [0u8; 16];
+        let (n, from) = tokio::time::timeout(Duration::from_secs(2), v4_peer.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&buf[..n], b"v4");
+        assert_eq!(from.port(), port);
+
+        socket
+            .send_to(b"v6", v6_peer.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (n, from) = tokio::time::timeout(Duration::from_secs(2), v6_peer.recv_from(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&buf[..n], b"v6");
+        assert_eq!(from.port(), port);
     }
 
     #[test]

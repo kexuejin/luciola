@@ -26,6 +26,7 @@ use crate::link::secure::{
     secure_handshake_client, secure_handshake_client_with_remote, secure_handshake_server,
     secure_handshake_server_with_remote, SecureStream,
 };
+use crate::traversal::canonical_socket_addr;
 use luciola_proto::{ChannelType, RelayConfig, TraversalCandidates};
 use signaling::{SignalParams, SignalingClient};
 use std::io;
@@ -353,11 +354,13 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
     let mut punched: Option<(Arc<tokio::net::UdpSocket>, SocketAddr)> = None;
     if let Some(session) = &session {
         let socket = session.socket();
-        let local_is_v4 = socket.local_addr().map(|a| a.is_ipv4()).unwrap_or(true);
-        let targets: Vec<SocketAddr> = crate::traversal::peer_udp_targets(&peer_candidates)
-            .into_iter()
-            .filter(|a| a.is_ipv4() == local_is_v4)
-            .collect();
+        let targets: Vec<SocketAddr> = match socket.local_addr() {
+            Ok(local) => crate::traversal::peer_udp_targets_for_socket(&peer_candidates, local),
+            Err(_) => crate::traversal::peer_udp_targets(&peer_candidates)
+                .into_iter()
+                .filter(|a| a.is_ipv4())
+                .collect(),
+        };
         if !targets.is_empty() {
             if let Ok(peer_addr) = udp::punch(&socket, &targets, config.punch_timeout).await {
                 punched = Some((socket, peer_addr));
@@ -401,7 +404,7 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
             WanRole::Initiator => {
                 secure_handshake_client_with_remote(
                     transport,
-                    peer_addr,
+                    canonical_socket_addr(peer_addr),
                     &config.identity_seed,
                     Some(&config.peer_public_key),
                 )
@@ -410,7 +413,7 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
             WanRole::Responder => {
                 secure_handshake_server_with_remote(
                     transport,
-                    peer_addr,
+                    canonical_socket_addr(peer_addr),
                     &config.identity_seed,
                     Some(&config.peer_public_key),
                 )

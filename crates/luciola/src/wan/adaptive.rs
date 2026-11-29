@@ -42,8 +42,8 @@ use super::{role_for, WanConfig, WanRole};
 use crate::proto::{ChannelType, TraversalCandidates};
 use crate::relay_crypto::AEAD_KEY_LEN;
 use crate::traversal::{
-    decide_traversal_strategy, gather_traversal_session, peer_udp_targets, NatClassification,
-    TraversalDecision,
+    decide_traversal_strategy, gather_traversal_session, peer_udp_targets,
+    peer_udp_targets_for_socket, NatClassification, TraversalDecision,
 };
 use futures_util::{SinkExt, StreamExt};
 use std::collections::BTreeMap;
@@ -266,11 +266,13 @@ async fn discover_and_punch(
         return;
     }
 
-    let local_is_v4 = socket.local_addr().map(|a| a.is_ipv4()).unwrap_or(true);
-    let targets: Vec<SocketAddr> = peer_udp_targets(&peer)
-        .into_iter()
-        .filter(|a| a.is_ipv4() == local_is_v4)
-        .collect();
+    let targets: Vec<SocketAddr> = match socket.local_addr() {
+        Ok(local) => peer_udp_targets_for_socket(&peer, local),
+        Err(_) => peer_udp_targets(&peer)
+            .into_iter()
+            .filter(|a| a.is_ipv4())
+            .collect(),
+    };
     if targets.is_empty() {
         return;
     }

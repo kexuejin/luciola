@@ -186,6 +186,35 @@ pub const DEFAULT_STUN_SERVERS: &[&str] = &[
     "stun.1und1.de:3478",
 ];
 
+fn mapped_target(local: SocketAddr, target: SocketAddr) -> SocketAddr {
+    match (local, target) {
+        (SocketAddr::V6(_), SocketAddr::V4(v4)) => SocketAddr::V6(std::net::SocketAddrV6::new(
+            v4.ip().to_ipv6_mapped(),
+            v4.port(),
+            0,
+            0,
+        )),
+        (_, target) => target,
+    }
+}
+
+fn canonical_source(addr: SocketAddr) -> SocketAddr {
+    canonical_socket_addr(addr)
+}
+
+/// Collapse an IPv4-mapped IPv6 address back to plain IPv4. A dual-stack
+/// socket reports IPv4 peers as `::ffff:a.b.c.d`, but comparisons, logs and
+/// diagnostics must use the plain form.
+pub(crate) fn canonical_socket_addr(addr: SocketAddr) -> SocketAddr {
+    match addr {
+        SocketAddr::V6(v6) => match v6.ip().to_ipv4_mapped() {
+            Some(v4) => SocketAddr::V4(std::net::SocketAddrV4::new(v4, v6.port())),
+            None => SocketAddr::V6(v6),
+        },
+        v4 => v4,
+    }
+}
+
 /// Errors produced during STUN server communication or response decoding.
 #[derive(Error, Debug)]
 #[non_exhaustive]
@@ -371,7 +400,25 @@ pub async fn query_public_address(
     socket: &UdpSocket,
     servers: &[&str],
 ) -> Result<SocketAddr, StunError> {
-    let is_v4 = socket.local_addr()?.is_ipv4();
+    query_public_address_with_family(socket, servers, false).await
+}
+
+/// Force IPv4 STUN on a dual-stack WAN socket so the reflexive candidate keeps
+/// describing the IPv4 NAT mapping used by existing peers.
+pub(crate) async fn query_public_address_v4(
+    socket: &UdpSocket,
+    servers: &[&str],
+) -> Result<SocketAddr, StunError> {
+    query_public_address_with_family(socket, servers, true).await
+}
+
+async fn query_public_address_with_family(
+    socket: &UdpSocket,
+    servers: &[&str],
+    force_v4: bool,
+) -> Result<SocketAddr, StunError> {
+    let local_addr = socket.local_addr()?;
+    let is_v4 = force_v4 || local_addr.is_ipv4();
     if servers.is_empty() {
         return Err(StunError::ResolveFailed(
             "no STUN servers configured".into(),
@@ -419,7 +466,11 @@ pub async fn query_public_address(
             if Instant::now() >= overall_deadline {
                 return Err(StunError::Timeout);
             }
-            if socket.send_to(&req_bytes, target_addr).await.is_err() {
+            if socket
+                .send_to(&req_bytes, mapped_target(local_addr, target_addr))
+                .await
+                .is_err()
+            {
                 break;
             }
 
@@ -432,7 +483,7 @@ pub async fn query_public_address(
                     Ok(Ok((len, from))) => {
                         // Verify response source address strictly matches target
                         // to prevent spoofing.
-                        if from == target_addr {
+                        if canonical_source(from) == canonical_source(target_addr) {
                             match parse_binding_response(&buf[..len], &transaction_id) {
                                 Ok(mapped) => return Ok(mapped),
                                 Err(StunError::ErrorResponse) => {
@@ -474,7 +525,10 @@ async fn query_stun_target(
     expected_tid: &[u8; 12],
     timeout_duration: Duration,
 ) -> Result<(StunResponseDetails, SocketAddr), StunError> {
-    socket.send_to(req_bytes, target_addr).await?;
+    let local = socket.local_addr()?;
+    socket
+        .send_to(req_bytes, mapped_target(local, target_addr))
+        .await?;
     let deadline = Instant::now() + timeout_duration;
     let mut buf = [0u8; 512];
     while Instant::now() < deadline {
@@ -485,7 +539,7 @@ async fn query_stun_target(
         match tokio::time::timeout(remaining, socket.recv_from(&mut buf)).await {
             Ok(Ok((len, from))) => {
                 if let Ok(details) = parse_detailed_binding_response(&buf[..len], expected_tid) {
-                    return Ok((details, from));
+                    return Ok((details, canonical_source(from)));
                 }
             }
             Ok(Err(e)) => return Err(StunError::Io(e)),
@@ -500,8 +554,24 @@ pub async fn probe_nat_behavior(
     socket: &UdpSocket,
     servers: &[&str],
 ) -> Result<NatReport, StunError> {
+    probe_nat_behavior_with_family(socket, servers, false).await
+}
+
+/// IPv4 STUN variant for the dual-stack WAN socket.
+pub(crate) async fn probe_nat_behavior_v4(
+    socket: &UdpSocket,
+    servers: &[&str],
+) -> Result<NatReport, StunError> {
+    probe_nat_behavior_with_family(socket, servers, true).await
+}
+
+async fn probe_nat_behavior_with_family(
+    socket: &UdpSocket,
+    servers: &[&str],
+    force_v4: bool,
+) -> Result<NatReport, StunError> {
     let local_addr = socket.local_addr()?;
-    let is_v4 = local_addr.is_ipv4();
+    let is_v4 = force_v4 || local_addr.is_ipv4();
 
     let mut resolved_servers: Vec<SocketAddr> = Vec::new();
     for &server in servers {
@@ -1169,5 +1239,53 @@ mod tests {
             "the advertised OTHER-ADDRESS port must be probed verbatim"
         );
         assert_eq!(report.mapping, NatMappingBehavior::EndpointIndependent);
+    }
+
+    #[tokio::test]
+    async fn ipv4_stun_query_works_through_dual_stack_socket() {
+        let socket = crate::traversal::bind_wan_udp_socket().await.unwrap();
+        if !socket.local_addr().unwrap().is_ipv6() {
+            eprintln!("skip: dual-stack UDP unavailable");
+            return;
+        }
+        let mock = spawn_mock(MockReply::IgnoreChange).await;
+        let server = mock.primary.to_string();
+        let mapped = query_public_address_v4(&socket, &[server.as_str()])
+            .await
+            .expect("IPv4 STUN must work through the dual-stack WAN socket");
+        assert_eq!(mapped, PROBE_PUBLIC.parse::<SocketAddr>().unwrap());
+    }
+
+    #[tokio::test]
+    async fn dual_stack_ignored_change_is_not_full_cone() {
+        let socket = crate::traversal::bind_wan_udp_socket().await.unwrap();
+        if !socket.local_addr().unwrap().is_ipv6() {
+            eprintln!("skip: dual-stack UDP unavailable");
+            return;
+        }
+        let mock = spawn_mock(MockReply::IgnoreChange).await;
+        let server = mock.primary.to_string();
+        let report = probe_nat_behavior_v4(&socket, &[server.as_str()])
+            .await
+            .expect("probe must complete against the mock");
+        assert_ne!(report.filtering, NatFilteringBehavior::EndpointIndependent);
+        assert_ne!(report.classification(), NatClassification::FullCone);
+    }
+
+    #[tokio::test]
+    async fn dual_stack_honoured_change_is_full_cone() {
+        let socket = crate::traversal::bind_wan_udp_socket().await.unwrap();
+        if !socket.local_addr().unwrap().is_ipv6() {
+            eprintln!("skip: dual-stack UDP unavailable");
+            return;
+        }
+        let mock = spawn_mock(MockReply::HonorChange).await;
+        let server = mock.primary.to_string();
+        let report = probe_nat_behavior_v4(&socket, &[server.as_str()])
+            .await
+            .expect("probe must complete against the mock");
+        assert_eq!(report.filtering, NatFilteringBehavior::EndpointIndependent);
+        assert_eq!(report.classification(), NatClassification::FullCone);
+        assert!(mock.alt_hits.load(std::sync::atomic::Ordering::SeqCst) > 0);
     }
 }
