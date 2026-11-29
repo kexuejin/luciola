@@ -45,7 +45,10 @@ artifact.
   one-second window under the budget). Raising the limit trades against the
   bounded-abuse posture; client pacing is the contract, not server headroom.
 - **Strict 2-peer limit** — one room accepts two distinct peers, rejects
-  duplicates, and emits `peer_online` / `peer_offline` control notices.
+  duplicates, and emits `peer_online` / `peer_offline` control notices. The
+  `peer_online` notice is sent after the upgrade response via `ctx.waitUntil`,
+  because the newly accepted socket is not visible to `getWebSockets()` inside
+  the same `fetch` call.
 - **The `101` upgrade reports the epoch being served** — the Durable Object
   returns `x-luciola-epoch: <unix_seconds / 600>`. Because the room id embeds
   the epoch, two peers on opposite sides of a 10-minute boundary would wait in

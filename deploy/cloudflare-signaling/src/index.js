@@ -11,6 +11,7 @@ import {
   validateParams,
   verifyEd25519,
 } from "./auth.js";
+import { notifyPeerOnlineWhenReady, sendSafely } from "./peer-online.js";
 
 /**
  * Frames that arrive while the room holds fewer than two sockets are stored
@@ -98,21 +99,9 @@ export default {
 };
 
 /**
- * Forward a frame without letting one dead peer take the handler down.
- *
- * `getWebSockets()` keeps returning a socket that has just closed, so a bare
- * `send` throws inside the event handler and the whole message is lost for the
- * *other* peer too.
+ * Forwarding and post-upgrade peer notification live in a separate module so
+ * their behavior can be tested without the Cloudflare module loader.
  */
-function sendSafely(socket, payload) {
-  if (!socket || socket.readyState !== 1) return false;
-  try {
-    socket.send(payload);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * RendezvousRoom Durable Object: hibernatable two-peer blind forwarding.
@@ -189,15 +178,6 @@ export class RendezvousRoom extends DurableObject {
       await this.ctx.storage.delete(PENDING_SEQ_KEY);
     }
 
-    const allSockets = this.ctx.getWebSockets();
-    if (allSockets.length === 2) {
-      for (const s of allSockets) {
-        const other = allSockets.find((x) => x !== s);
-        const otherPeer = other?.deserializeAttachment()?.peer || "";
-        sendSafely(s, JSON.stringify({ type: "peer_online", peer: otherPeer }));
-      }
-    }
-
     // Bound room lifetime: expired rooms and their replay/rate state are wiped.
     await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
 
@@ -206,11 +186,13 @@ export class RendezvousRoom extends DurableObject {
     // would otherwise wait in a room nobody else joins. The value is public
     // metadata (the request URL already carries the client's own epoch) and
     // carries no key material.
-    return new Response(null, {
+    const response = new Response(null, {
       status: 101,
       webSocket: client,
       headers: { "x-luciola-epoch": String(currentEpoch(now)) },
     });
+    this.ctx.waitUntil(notifyPeerOnlineWhenReady(this.ctx));
+    return response;
   }
 
   async webSocketMessage(ws, message) {
