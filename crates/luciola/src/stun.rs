@@ -179,11 +179,25 @@ pub struct StunResponseDetails {
     pub other_address: Option<SocketAddr>,
 }
 
-/// Default verified public STUN server endpoints.
+/// Default public STUN server endpoints.
+///
+/// [`query_public_address`] tries servers in order, so a low-latency RFC 5780
+/// server goes first and globally anycast / overseas servers follow.
+/// [`probe_nat_behavior`] queries all of them at once and promotes the first
+/// one that answers with OTHER-ADDRESS, so the RFC 5780 capable entries are
+/// what make the NAT classification measurable at all:
+///
+/// - `stun.miwifi.com` — RFC 5780 (OTHER-ADDRESS, reachable from mainland China).
+/// - `stun.cloudflare.com` — globally anycast address lookup (no OTHER-ADDRESS).
+/// - `stun.1und1.de`, `stun.gmx.net`, `stun.nextcloud.com` — RFC 5780 per the
+///   hourly-checked `pradt2/always-online-stun` NAT-testing list; fallbacks
+///   for networks outside China.
 pub const DEFAULT_STUN_SERVERS: &[&str] = &[
-    "stun.cloudflare.com:3478",
     "stun.miwifi.com:3478",
+    "stun.cloudflare.com:3478",
     "stun.1und1.de:3478",
+    "stun.gmx.net:3478",
+    "stun.nextcloud.com:3478",
 ];
 
 fn mapped_target(local: SocketAddr, target: SocketAddr) -> SocketAddr {
@@ -573,13 +587,19 @@ async fn probe_nat_behavior_with_family(
     let local_addr = socket.local_addr()?;
     let is_v4 = force_v4 || local_addr.is_ipv4();
 
+    // Resolve concurrently: the WAN gatherer gives the whole probe 1.5 s, and
+    // serial DNS over a long server list could spend that before any STUN.
+    let lookups = futures_util::future::join_all(
+        servers
+            .iter()
+            .map(|&server| async move { tokio::net::lookup_host(server).await }),
+    )
+    .await;
     let mut resolved_servers: Vec<SocketAddr> = Vec::new();
-    for &server in servers {
-        if let Ok(addrs) = tokio::net::lookup_host(server).await {
-            if let Some(target) = addrs.into_iter().find(|a| a.is_ipv4() == is_v4) {
-                if !resolved_servers.contains(&target) {
-                    resolved_servers.push(target);
-                }
+    for addrs in lookups.into_iter().flatten() {
+        if let Some(target) = addrs.into_iter().find(|a| a.is_ipv4() == is_v4) {
+            if !resolved_servers.contains(&target) {
+                resolved_servers.push(target);
             }
         }
     }
@@ -589,22 +609,15 @@ async fn probe_nat_behavior_with_family(
         ));
     }
 
-    let primary_server = resolved_servers[0];
-
-    // --- TEST I: Query primary server ---
-    let mut tid_1 = [0u8; 12];
-    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut tid_1);
-    let req_1 = build_binding_request(tid_1);
-    // First query also pinpoints the address the server answers from, which is
-    // the baseline every filtering test is compared against.
-    let (resp_1, _server_source) = query_stun_target(
-        socket,
-        primary_server,
-        &req_1,
-        &tid_1,
-        Duration::from_millis(1500),
-    )
-    .await?;
+    // --- TEST I: pick the primary server ---
+    // The primary is whichever server can actually run the RFC 5780 tests,
+    // not simply the first entry in the list. A list head that ignores
+    // CHANGE-REQUEST (most public servers) pins filtering to Unknown forever,
+    // and a list head that resolves but never answers must not fail the probe
+    // while later servers are reachable.
+    let (primary, others) = select_primary_server(socket, &resolved_servers).await?;
+    let primary_server = primary.server;
+    let resp_1 = primary.details;
 
     let reflexive_addr = resp_1.mapped_address;
 
@@ -684,25 +697,13 @@ async fn probe_nat_behavior_with_family(
             // "cone" is how a symmetric NAT gets advertised as punchable.
             Err(_) => NatMappingBehavior::Unknown,
         }
-    } else if resolved_servers.len() > 1 {
-        let secondary_server = resolved_servers[1];
-        let mut tid_2 = [0u8; 12];
-        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut tid_2);
-        let req_2 = build_binding_request(tid_2);
-        match query_stun_target(
-            socket,
-            secondary_server,
-            &req_2,
-            &tid_2,
-            Duration::from_millis(1500),
-        )
-        .await
-        {
-            Ok((resp_2, _)) if resp_2.mapped_address == reflexive_addr => {
-                NatMappingBehavior::EndpointIndependent
-            }
-            Ok(_) => NatMappingBehavior::AddressAndPortDependent,
-            Err(_) => NatMappingBehavior::Unknown,
+    } else if let Some(secondary) = others.first() {
+        // No OTHER-ADDRESS: compare against a second server that answered the
+        // selection round. Same socket, different destination IP.
+        if secondary.details.mapped_address == reflexive_addr {
+            NatMappingBehavior::EndpointIndependent
+        } else {
+            NatMappingBehavior::AddressAndPortDependent
         }
     } else {
         // One server and no OTHER-ADDRESS: the mapping cannot be measured.
@@ -710,62 +711,268 @@ async fn probe_nat_behavior_with_family(
     };
 
     // --- FILTERING BEHAVIOR TEST ---
-    // Test II asks the server to answer from a different IP *and* port. Only a
-    // reply that demonstrably came from somewhere else counts: a server that
-    // ignores CHANGE-REQUEST answers from its own address, which is evidence of
-    // nothing at all.
-    let mut tid_f2 = [0u8; 12];
-    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut tid_f2);
-    let req_f2 = build_binding_request_with_change(tid_f2, true, true);
-    // The discriminator that actually matters: did the reply come from the
-    // endpoint we sent to, or from somewhere else? A server that ignores
-    // CHANGE-REQUEST answers from its own address and proves nothing; one that
-    // honours it necessarily answers from another endpoint.
-    let request_honoured = matches!(
-        query_stun_target(
-            socket,
-            primary_server,
-            &req_f2,
-            &tid_f2,
-            Duration::from_millis(700),
-        )
-        .await,
-        Ok((_, from)) if from != primary_server
-    );
-
-    let filtering = if request_honoured {
-        NatFilteringBehavior::EndpointIndependent
-    } else {
-        let mut tid_f3 = [0u8; 12];
-        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut tid_f3);
-        let req_f3 = build_binding_request_with_change(tid_f3, false, true);
-        match query_stun_target(
-            socket,
-            primary_server,
-            &req_f3,
-            &tid_f3,
-            Duration::from_millis(700),
-        )
-        .await
-        {
-            Ok((_, from)) if from.port() != primary_server.port() => {
-                NatFilteringBehavior::AddressDependent
-            }
-            // Answered from the primary endpoint: CHANGE-REQUEST was ignored.
-            Ok(_) => NatFilteringBehavior::Unknown,
-            // Silence from an RFC 5780 server is the documented signature of
-            // port-restricted filtering; silence from anything else says
-            // nothing.
-            Err(_) if server_supports_rfc5780 => NatFilteringBehavior::AddressAndPortDependent,
-            Err(_) => NatFilteringBehavior::Unknown,
-        }
-    };
+    // Test II asks the server to answer from a different IP *and* port, Test
+    // III from a different port only. Both go out together and share one
+    // listening window: run back to back, a restrictive NAT (silence on both)
+    // cost 1.4 s and blew the WAN gatherer's 1.5 s budget, so the measured
+    // classification was thrown away exactly when it mattered.
+    let filtering = filtering_tests(socket, primary_server, server_supports_rfc5780).await?;
 
     Ok(NatReport {
         local_addr,
         reflexive_addr: Some(reflexive_addr),
         mapping,
         filtering,
+    })
+}
+
+/// One server's answer to the primary-selection round.
+#[derive(Debug, Clone)]
+struct ServerAnswer {
+    server: SocketAddr,
+    details: StunResponseDetails,
+}
+
+/// Hard cap on the selection round.
+const SELECT_DEADLINE: Duration = Duration::from_millis(900);
+/// Retransmission offsets for servers that have not answered yet.
+/// Two retransmits inside `SELECT_DEADLINE` absorb transient UDP loss without
+/// extending the happy path.
+const SELECT_RETRANSMIT_OFFSETS: [Duration; 2] =
+    [Duration::from_millis(250), Duration::from_millis(550)];
+/// After the first answer that lacks OTHER-ADDRESS, how long to keep waiting
+/// for an RFC 5780 capable server before settling.
+const SELECT_RFC5780_GRACE: Duration = Duration::from_millis(250);
+/// Listening window shared by filtering Tests II and III.
+const FILTERING_WINDOW: Duration = Duration::from_millis(700);
+/// Retransmission offset for unanswered filtering tests so a single dropped
+/// CHANGE-REQUEST packet does not misclassify Full Cone as Port-Restricted.
+const FILTERING_RETRANSMIT_AFTER: Duration = Duration::from_millis(250);
+
+/// UDP `recv_from` on Windows reports an ICMP port-unreachable from an
+/// earlier send as `ConnectionReset`. That is one dead server, not a broken
+/// socket.
+fn is_transient_recv_error(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::ConnectionReset
+}
+
+/// Sends a Binding request to every server at once and picks the primary.
+///
+/// Preference order: the first server **in list order** that answered with
+/// OTHER-ADDRESS (RFC 5780 capable); otherwise the first server in list
+/// order that answered at all. Returns the primary plus every other server
+/// that answered, which the mapping test reuses when no OTHER-ADDRESS exists.
+///
+/// Replies are only accepted from the exact endpoint they were sent to, so a
+/// spoofed datagram cannot nominate itself as primary.
+async fn select_primary_server(
+    socket: &UdpSocket,
+    servers: &[SocketAddr],
+) -> Result<(ServerAnswer, Vec<ServerAnswer>), StunError> {
+    let local = socket.local_addr()?;
+    let tids: Vec<[u8; 12]> = servers
+        .iter()
+        .map(|_| {
+            let mut tid = [0u8; 12];
+            rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut tid);
+            tid
+        })
+        .collect();
+    let mut answers: Vec<Option<StunResponseDetails>> = vec![None; servers.len()];
+    let mut failed = vec![false; servers.len()];
+
+    let send_pending = |answers: &[Option<StunResponseDetails>], failed: &[bool]| {
+        let pending: Vec<(SocketAddr, [u8; 20])> = servers
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| answers[*i].is_none() && !failed[*i])
+            .map(|(i, &s)| (mapped_target(local, s), build_binding_request(tids[i])))
+            .collect();
+        async move {
+            for (target, req) in pending {
+                // A send error affects one destination (e.g. unroutable);
+                // the remaining servers still get their request.
+                let _ = socket.send_to(&req, target).await;
+            }
+        }
+    };
+
+    let start = Instant::now();
+    let hard_deadline = start + SELECT_DEADLINE;
+    let mut next_retransmit_idx = 0usize;
+    let mut first_answer_at: Option<Instant> = None;
+    send_pending(&answers, &failed).await;
+
+    let mut buf = [0u8; 512];
+    loop {
+        if answers
+            .iter()
+            .any(|a| a.as_ref().is_some_and(|d| d.other_address.is_some()))
+        {
+            break;
+        }
+        if (0..servers.len()).all(|i| answers[i].is_some() || failed[i]) {
+            break;
+        }
+        let stop_at = match first_answer_at {
+            Some(t) => hard_deadline.min(t + SELECT_RFC5780_GRACE),
+            None => hard_deadline,
+        };
+        let now = Instant::now();
+        if now >= stop_at {
+            break;
+        }
+        let next_retransmit_at = SELECT_RETRANSMIT_OFFSETS
+            .get(next_retransmit_idx)
+            .map(|&d| start + d);
+        if let Some(retransmit_at) = next_retransmit_at {
+            if now >= retransmit_at {
+                next_retransmit_idx += 1;
+                send_pending(&answers, &failed).await;
+                continue;
+            }
+        }
+        let wake_at = match next_retransmit_at {
+            Some(retransmit_at) => stop_at.min(retransmit_at),
+            None => stop_at,
+        };
+        let remaining = wake_at.saturating_duration_since(now);
+        match tokio::time::timeout(remaining, socket.recv_from(&mut buf)).await {
+            Ok(Ok((len, from))) => {
+                if len < 20 {
+                    continue;
+                }
+                let from = canonical_source(from);
+                let Some(i) = (0..servers.len())
+                    .find(|&i| buf[8..20] == tids[i] && from == canonical_source(servers[i]))
+                else {
+                    continue;
+                };
+                match parse_detailed_binding_response(&buf[..len], &tids[i]) {
+                    Ok(details) => {
+                        if answers[i].is_none() {
+                            answers[i] = Some(details);
+                            first_answer_at.get_or_insert_with(Instant::now);
+                        }
+                    }
+                    Err(StunError::ErrorResponse) => failed[i] = true,
+                    Err(_) => {}
+                }
+            }
+            Ok(Err(e)) if is_transient_recv_error(&e) => {}
+            Ok(Err(e)) => return Err(StunError::Io(e)),
+            Err(_) => {} // window elapsed; the loop re-evaluates its deadlines
+        }
+    }
+
+    let mut answered: Vec<ServerAnswer> = servers
+        .iter()
+        .zip(answers)
+        .filter_map(|(&server, details)| details.map(|details| ServerAnswer { server, details }))
+        .collect();
+    if answered.is_empty() {
+        return Err(if failed.iter().all(|&f| f) {
+            StunError::ErrorResponse
+        } else {
+            StunError::Timeout
+        });
+    }
+    let primary_idx = answered
+        .iter()
+        .position(|a| a.details.other_address.is_some())
+        .unwrap_or(0);
+    let primary = answered.remove(primary_idx);
+    Ok((primary, answered))
+}
+
+/// RFC 5780 filtering Tests II (change IP + port) and III (change port),
+/// sent together and collected in one [`FILTERING_WINDOW`].
+///
+/// Only a reply that demonstrably came from somewhere else counts: a server
+/// that ignores CHANGE-REQUEST answers from its own address, which is
+/// evidence of nothing at all.
+async fn filtering_tests(
+    socket: &UdpSocket,
+    primary: SocketAddr,
+    server_supports_rfc5780: bool,
+) -> Result<NatFilteringBehavior, StunError> {
+    let local = socket.local_addr()?;
+    let mut tid_f2 = [0u8; 12];
+    let mut tid_f3 = [0u8; 12];
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut tid_f2);
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut tid_f3);
+    let target = mapped_target(local, primary);
+    let req_f2 = build_binding_request_with_change(tid_f2, true, true);
+    let req_f3 = build_binding_request_with_change(tid_f3, false, true);
+    // A failed send leaves that test unanswered, which already classifies as
+    // "not measured"; it must not abort a probe whose Test I succeeded.
+    let _ = socket.send_to(&req_f2, target).await;
+    let _ = socket.send_to(&req_f3, target).await;
+
+    let start = Instant::now();
+    let deadline = start + FILTERING_WINDOW;
+    let retransmit_at = start + FILTERING_RETRANSMIT_AFTER;
+    let mut retransmitted = false;
+    let mut test2_from: Option<SocketAddr> = None;
+    let mut test3_from: Option<SocketAddr> = None;
+    let mut buf = [0u8; 512];
+    loop {
+        // Test II honoured settles it; otherwise wait for both answers or
+        // the window, since a late Test II reply still means "Full Cone".
+        if test2_from.is_some_and(|f| f != primary) {
+            break;
+        }
+        if test2_from.is_some() && test3_from.is_some() {
+            break;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        if !retransmitted && now >= retransmit_at {
+            retransmitted = true;
+            if test2_from.is_none() {
+                let _ = socket.send_to(&req_f2, target).await;
+            }
+            if test3_from.is_none() {
+                let _ = socket.send_to(&req_f3, target).await;
+            }
+            continue;
+        }
+        let wake_at = if retransmitted {
+            deadline
+        } else {
+            deadline.min(retransmit_at)
+        };
+        let remaining = wake_at.saturating_duration_since(now);
+        match tokio::time::timeout(remaining, socket.recv_from(&mut buf)).await {
+            Ok(Ok((len, from))) => {
+                let from = canonical_source(from);
+                if test2_from.is_none()
+                    && parse_detailed_binding_response(&buf[..len], &tid_f2).is_ok()
+                {
+                    test2_from = Some(from);
+                } else if test3_from.is_none()
+                    && parse_detailed_binding_response(&buf[..len], &tid_f3).is_ok()
+                {
+                    test3_from = Some(from);
+                }
+            }
+            Ok(Err(e)) if is_transient_recv_error(&e) => {}
+            Ok(Err(e)) => return Err(StunError::Io(e)),
+            Err(_) => {} // re-evaluate retransmit / deadline
+        }
+    }
+
+    Ok(match (test2_from, test3_from) {
+        (Some(from), _) if from != primary => NatFilteringBehavior::EndpointIndependent,
+        (_, Some(from)) if from.port() != primary.port() => NatFilteringBehavior::AddressDependent,
+        // Answered from the primary endpoint: CHANGE-REQUEST was ignored.
+        (_, Some(_)) => NatFilteringBehavior::Unknown,
+        // Silence from an RFC 5780 server is the documented signature of
+        // port-restricted filtering; silence from anything else says nothing.
+        (_, None) if server_supports_rfc5780 => NatFilteringBehavior::AddressAndPortDependent,
+        (_, None) => NatFilteringBehavior::Unknown,
     })
 }
 
@@ -1004,6 +1211,9 @@ mod tests {
         SilentAfterFirst,
         /// Advertises an OTHER-ADDRESS it will actually answer on.
         AdvertiseOther,
+        /// RFC 5780 server behind a port-restricted NAT: advertises
+        /// OTHER-ADDRESS, but no CHANGE-REQUEST reply ever gets through.
+        DropChange,
     }
 
     fn attr_xor_mapped(addr: SocketAddr, tid: &[u8; 12]) -> Vec<u8> {
@@ -1146,8 +1356,14 @@ mod tests {
                     }
                     continue;
                 }
-                let other = matches!(reply, MockReply::AdvertiseOther | MockReply::HonorChange)
-                    .then_some(alt_addr);
+                if reply == MockReply::DropChange && has_change_request(request) {
+                    continue;
+                }
+                let other = matches!(
+                    reply,
+                    MockReply::AdvertiseOther | MockReply::HonorChange | MockReply::DropChange
+                )
+                .then_some(alt_addr);
                 if let Some(resp) = build_mock_response(request, mapped, Some(primary_addr), other)
                 {
                     let _ = primary.send_to(&resp, from).await;
@@ -1287,5 +1503,75 @@ mod tests {
         assert_eq!(report.filtering, NatFilteringBehavior::EndpointIndependent);
         assert_eq!(report.classification(), NatClassification::FullCone);
         assert!(mock.alt_hits.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    }
+
+    async fn probe_list(servers: &[SocketAddr]) -> NatReport {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let names: Vec<String> = servers.iter().map(|s| s.to_string()).collect();
+        let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+        probe_nat_behavior(&socket, &refs)
+            .await
+            .expect("probe must complete against the mocks")
+    }
+
+    /// A list head that resolves but never answers must not fail the probe
+    /// while a later server is reachable (previously Test I went to the head
+    /// only and returned its timeout).
+    #[tokio::test]
+    async fn unresponsive_list_head_fails_over_to_next_server() {
+        let dead = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mock = spawn_mock(MockReply::HonorChange).await;
+        let report = probe_list(&[dead.local_addr().unwrap(), mock.primary]).await;
+        assert_eq!(report.classification(), NatClassification::FullCone);
+    }
+
+    /// A list head without OTHER-ADDRESS (like `stun.cloudflare.com`) used to
+    /// pin filtering to Unknown even with an RFC 5780 server further down.
+    #[tokio::test]
+    async fn rfc5780_server_is_promoted_over_list_head() {
+        let plain = spawn_mock(MockReply::IgnoreChange).await;
+        let rfc5780 = spawn_mock(MockReply::HonorChange).await;
+        let report = probe_list(&[plain.primary, rfc5780.primary]).await;
+        assert_eq!(report.mapping, NatMappingBehavior::EndpointIndependent);
+        assert_eq!(report.filtering, NatFilteringBehavior::EndpointIndependent);
+        assert_eq!(report.classification(), NatClassification::FullCone);
+        assert!(rfc5780.alt_hits.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    }
+
+    /// Two address-lookup-only servers still measure mapping by comparison,
+    /// but filtering stays honestly Unknown.
+    #[tokio::test]
+    async fn plain_servers_measure_mapping_but_not_filtering() {
+        let a = spawn_mock(MockReply::IgnoreChange).await;
+        let b = spawn_mock(MockReply::IgnoreChange).await;
+        let report = probe_list(&[a.primary, b.primary]).await;
+        assert_eq!(report.mapping, NatMappingBehavior::EndpointIndependent);
+        assert_eq!(report.filtering, NatFilteringBehavior::Unknown);
+        assert_eq!(report.classification(), NatClassification::Unknown);
+    }
+
+    /// Silence on both CHANGE-REQUEST tests is the port-restricted signature.
+    /// Run back to back the two waits cost 1.4 s; the WAN gatherer gives the
+    /// whole probe 1.5 s, so the result must land inside that budget.
+    #[tokio::test]
+    async fn silent_change_requests_classify_within_gatherer_budget() {
+        let mock = spawn_mock(MockReply::DropChange).await;
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let server = mock.primary.to_string();
+        let report = tokio::time::timeout(
+            Duration::from_millis(1500),
+            probe_nat_behavior(&socket, &[server.as_str()]),
+        )
+        .await
+        .expect("probe must fit the 1.5 s gatherer budget")
+        .expect("probe must complete against the mock");
+        assert_eq!(
+            report.filtering,
+            NatFilteringBehavior::AddressAndPortDependent
+        );
+        assert_eq!(
+            report.classification(),
+            NatClassification::PortRestrictedCone
+        );
     }
 }
