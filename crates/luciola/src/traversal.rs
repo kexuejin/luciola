@@ -253,18 +253,40 @@ pub(crate) fn peer_udp_targets_for_socket(
 
 /// Bind one WAN UDP socket that can serve both IPv4 STUN/srflx and native IPv6
 /// candidates. Falls back to IPv4-only where dual-stack UDP is unavailable.
+///
+/// The dual-stack property is verified **by behaviour, never by reading
+/// `IPV6_V6ONLY` back**. `Socket::only_v6()` must not be reintroduced here:
+/// socket2 0.5.x implements it with `getsockopt::<c_int>`, while Winsock
+/// reports that option with a 1-byte `optlen` (Wine hardcodes `*optlen = 1`;
+/// see rust-lang/socket2#655, fixed upstream only in 0.6). socket2 0.5's
+/// `getsockopt` carries `debug_assert_eq!(optlen, size_of::<T>())`, so the
+/// read-back panics in every **debug** build on Windows — that is what turned
+/// five dual-stack tests red on `windows-latest` at 0.13.0 while every release
+/// binary was unaffected.
+///
+/// Binding `0.0.0.0:<same port>` is the stronger gate anyway: it can only
+/// succeed if the IPv6 socket is *not* accepting IPv4 mappings.
 pub(crate) async fn bind_wan_udp_socket() -> std::io::Result<UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let dual = tokio::task::spawn_blocking(move || {
         let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
         socket.set_only_v6(false)?;
-        if socket.only_v6()? {
-            return Err(std::io::Error::other(
-                "dual-stack UDP did not clear IPV6_V6ONLY",
-            ));
-        }
         socket.set_nonblocking(true)?;
         socket.bind(&std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, 0)).into())?;
+        let bound = socket
+            .local_addr()?
+            .as_socket()
+            .ok_or_else(|| std::io::Error::other("dual-stack UDP bind lost its address"))?;
+        // A v6-only socket leaves the IPv4 port free; a dual-stack one holds it.
+        match std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, bound.port())) {
+            Err(_) => {}
+            Ok(intruder) => {
+                drop(intruder);
+                return Err(std::io::Error::other(
+                    "dual-stack UDP did not clear IPV6_V6ONLY",
+                ));
+            }
+        }
         UdpSocket::from_std(socket.into())
     })
     .await
