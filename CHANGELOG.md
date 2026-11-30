@@ -12,20 +12,63 @@ Entries are newest-first. Short hashes in parentheses are the commits that carry
 change, taken from the repository history; where one change needed several commits the
 primary one is cited.
 
-> **Release state (checked 2026-11-30).** The source tree and all four version
-> homes are at **0.13.0 (unreleased)** (workspace `Cargo.toml`, path-dep
-> requirements, KMP `version`, npm `version`). `0.13.0` has **not** yet been
-> pushed, tagged, or published to any registry. The latest published state is:
+> **Release state (checked 2026-12-01).** The source tree and all four version
+> homes are at **0.13.1 (unreleased)** (workspace `Cargo.toml`, path-dep
+> requirements, KMP `version`, npm `version`). The latest published state is:
 >
-> - **crates.io — 0.12.0 published and verified.** All seven crates
+> - **crates.io — 0.13.0 published and verified.** All seven crates
 >   (`luciola`, `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
->   `luciola-tunnel`, `luciola-cli`) answer `0.12.0` from the registry API.
-> - **mavenLocal — 0.12.0 published** (local dev only; never add `mavenLocal()`
->   to a packaged consumer).
-> - **Maven Central — 0.11.0 latest.** `0.12.0` upload is blocked by the org's
->   monthly release-size quota (resets 2026-12-01).
+>   `luciola-tunnel`, `luciola-cli`) answer `0.13.0` from the registry API.
+>   `0.13.0` is *usable*, but it carries the Windows debug-build panic described
+>   below; `0.13.1` is the first version that should be handed to a Windows
+>   consumer that builds with `debug-assertions` on.
+> - **mavenLocal — 0.13.0 published**, superseded by `0.13.1` (local dev only;
+>   never add `mavenLocal()` to a packaged consumer).
+> - **Maven Central — 0.11.0 latest.** The `0.13.0` upload was accepted by the
+>   Portal (`3ac95c30-a0d9-41db-85c9-cb932c8c4477`) and then went `FAILED` with
+>   the same org monthly release-size quota message; the quota resets on
+>   2026-12-01. Do not document a Central `0.12.x`/`0.13.x` coordinate as
+>   available until `repo1` answers it.
+> - **iOS — 0.13.0 xcframework built locally.** `LuciolaUniFFI-0.13.0.zip`
+>   (34,482,107 bytes) with sha256
+>   `6674bda3f4e1739c9e021450b5d165a61a6e0f8a066cf271ef5a4611a281bc70`; the
+>   `v0.13.0` release was created but its asset upload failed, see below.
+> - **Desktop native libraries — still missing from the release page.** The
+>   `v0.13.0` "Desktop native release assets" run built all three platforms and
+>   then failed on upload (`HTTP 400: Bad Content-Length`, an empty merged
+>   manifest). Fixed here; assets appear on the next tag.
+> - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
+>   Node, build `bindings/luciola-node` from source.
 
-## [0.13.0] - Unreleased
+## [0.13.1] - Unreleased
+
+### Fixed
+- **Windows: `bind_wan_udp_socket` panicked in every debug build.** The dual-stack
+  WAN socket verified itself by reading `IPV6_V6ONLY` back through socket2's
+  `only_v6()`. socket2 0.5.x implements that with `getsockopt::<c_int>`, while
+  Winsock reports the option with a 1-byte `optlen`, so socket2's
+  `debug_assert_eq!(optlen, size_of::<T>())` aborted the call — and with it the
+  task — on `windows-latest` in five tests (`stun::tests::*dual_stack*`,
+  `traversal::tests::wan_udp_socket_uses_one_port_for_both_families`,
+  `wan::adaptive::tests::progressive_advertises_the_socket_it_punches_from`).
+  Release builds were unaffected because `debug_assert` compiles out, which is
+  exactly why a red Windows CI had to be taken seriously rather than dismissed
+  as a test-environment quirk. The property is now proved **by behaviour**: after
+  binding `[::]:<port>`, an IPv4 `0.0.0.0:<port>` bind must fail, which can only
+  be true if IPv4 mappings are accepted. Upstream fixed the read-back in socket2
+  0.6 (rust-lang/socket2#655); `only_v6()` must not be reintroduced.
+- **Desktop native release assets could never upload.** Each matrix runner wrote
+  its sha256 manifest to the same path (`v<ver>/SHA256SUMS`), so
+  `download-artifact` with `merge-multiple` collapsed three files onto one and the
+  merge step then found nothing: the merged manifest was zero bytes and
+  `gh release upload` failed with `HTTP 400: Bad Content-Length` — a failure at
+  the wrong layer, naming the wrong cause. The manifest now stays beside its
+  library, the merge step fails loudly on an empty or partial manifest, and the
+  upload names the three libraries explicitly so a per-platform `SHA256SUMS` can
+  never collide with the merged one.
+
+
+## [0.13.0] - 2026-12-01
 
 ### Added
 - **UniFFI (KMP / Swift) blocking WAN duplex byte stream**: `connect_wan_stream`

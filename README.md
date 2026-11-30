@@ -69,17 +69,19 @@ node server.js       # then open http://localhost:3000
 
 ## Quick Start
 
-> **0.13.0 source-tree state (unreleased).** The source tree is at `0.13.0`:
-> on top of `0.12.0` (WAN message data plane, file-transfer driver, multi-peer
-> hub, explicit route policy, standalone WAN tunnel), it adds the blocking
-> bounded duplex byte stream `connect_wan_stream` / `WanDataStream` and
+> **0.13.1 source-tree state.** The source tree is at `0.13.1`, which is `0.13.0`
+> plus the Windows debug-build fix described in [CHANGELOG.md](CHANGELOG.md)
+> §0.13.1. `0.13.0` **is published** on crates.io (all seven crates, plus the iOS
+> xcframework built from it); `0.13.1` is the version to prefer on Windows, where
+> `0.13.0` panics in any build with `debug-assertions` enabled. On top of the
+> `0.12.0` line (WAN message data plane, file-transfer driver, multi-peer hub,
+> explicit route policy, standalone WAN tunnel), the `0.13.x` line adds the
+> blocking bounded duplex byte stream `connect_wan_stream` / `WanDataStream` and
 > `WanFfiError::Timeout` to the **uniffi (KMP / Swift)** surface, plus ±1-window
-> rendezvous epoch realignment in `luciola::wan::connect_wan`. `0.13.0` is **not
-> yet published** — the latest published crates.io release is `0.12.0` (all
-> seven crates) with the iOS xcframework on tag `v0.12.0`, and the latest Maven
-> Central coordinate is still `0.11.0` (**Maven Central publication is blocked**
-> by the org's monthly release-size quota, resetting 2026-12-01). `@luciola/core`
-> is still source-only on npm. See [CHANGELOG.md](CHANGELOG.md) §0.13.0.
+> rendezvous epoch realignment in `luciola::wan::connect_wan`. The latest **Maven
+> Central** coordinate is still `0.11.0` (**publication is blocked** by the org's
+> monthly release-size quota, which resets 2026-12-01). `@luciola/core` is still
+> source-only on npm. See [CHANGELOG.md](CHANGELOG.md) §0.13.1.
 
 ### Install
 
