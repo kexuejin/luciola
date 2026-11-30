@@ -238,6 +238,17 @@ channel.startLocalForward(3080, '127.0.0.1', 3080); // initiator local bind & tr
 - **Android app** ([examples/android-demo](examples/android-demo)) — KMP-based Compose app, QR scan + Happy Eyeballs racing, verified on real devices across Wi-Fi/ZeroTier.
 - **iOS app** ([examples/ios-demo](examples/ios-demo)) — SwiftUI over uniffi Swift bindings, verified in the simulator.
 
+## Desktop native release assets
+
+Desktop hosts need `libluciola_uniffi.{dylib,so,dll}` as a versioned release asset —
+the JVM/KMP publishes contain only the Android `.so`. `scripts/publish-desktop-native.sh`
+stages one platform with a sha256 manifest; the
+[desktop native release workflow](.github/workflows/desktop-native-release.yml)
+builds all three on their own runners and attaches them to the version tag.
+Consumers verify both the sha256 and the 85-entry UniFFI checksum against the
+published bindings. See [docs/DESKTOP-NATIVE-RELEASE.md](docs/DESKTOP-NATIVE-RELEASE.md).
+The released `v0.11.0` and `v0.12.0` do **not** yet include desktop native assets (known gap).
+
 ## Documentation
 
 - 📖 **[Integration handbook](docs/INTEGRATION.md)** — ports, Android foreground service & freezer behavior, trust/pairing UX, secure-channel states, tunnel control plane, troubleshooting table (every row from live testing).

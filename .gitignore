@@ -30,3 +30,6 @@ release.env
 .workbuddy-ai/
 .workbuddy/
 .zcode/
+
+# Staged desktop-native release assets (binaries; produced by scripts/publish-desktop-native.sh)
+/dist/

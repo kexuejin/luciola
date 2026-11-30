@@ -1,0 +1,85 @@
+name: Desktop native release assets
+
+# The JVM/KMP publishes never produced desktop dylibs. This workflow builds one
+# native library per platform on that platform's own runner (no unavailable
+# cross-linkers), merges the sha256 manifests, and attaches every asset to the
+# version tag. Consumers download by tag and verify sha256 — no mavenLocal-only
+# artifact, no hand-built dylib masquerading as a release.
+on:
+  push:
+    tags: [ "v*" ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach assets to"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Native (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            runner: macos-15          # arm64 host
+          - platform: linux
+            runner: ubuntu-latest
+          - platform: windows
+            runner: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and stage ${{ matrix.platform }} native library
+        shell: bash
+        run: ./scripts/publish-desktop-native.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-native-${{ matrix.platform }}
+          path: dist/desktop-native/**
+          if-no-files-found: error
+
+  release:
+    name: Attach versioned release assets
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/desktop-native
+          merge-multiple: true
+      - name: Merge per-platform sha256 manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
+          OUT="dist/desktop-native/v$VERSION/SHA256SUMS"
+          find dist/desktop-native -name SHA256SUMS -type f ! -path "$OUT" -exec cat {} + \
+            | sort -u > "$OUT.all"
+          mv "$OUT.all" "$OUT"
+          echo "==> merged manifest:"; cat "$OUT"
+          # Every listed file must exist and hash correctly before upload.
+          while IFS=$'\t' read -r v u p expected rel; do
+            [ -n "${expected:-}" ] || continue
+            file="dist/desktop-native/v$VERSION/$rel"
+            test -f "$file" || { echo "missing asset $rel" >&2; exit 1; }
+            actual=$(sha256sum "$file" | awk '{print $1}')
+            [ "$actual" = "$expected" ] || { echo "sha mismatch $rel" >&2; exit 1; }
+          done < "$OUT"
+      - name: Upload assets to the version tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "$TAG" --notes "Desktop native release assets for $VERSION"
+          gh release upload "$TAG" dist/desktop-native/v$VERSION/*/* \
+            "dist/desktop-native/v$VERSION/SHA256SUMS" --clobber

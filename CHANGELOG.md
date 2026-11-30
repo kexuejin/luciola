@@ -59,6 +59,11 @@ primary one is cited.
 >   xcframework for device and simulator plus `luciola_uniffi.swift`) with
 >   sha256 `220d1437e5a7e495d46e0548675e392ce2adb8cdcf76653511ea9ba796c35149`
 >   and its `.sha256` are release assets on tag `v0.12.0`.
+> - **Desktop native libraries — missing from `v0.11.0` and `v0.12.0` (known gap).**
+>   The KMP publishes only carry the Android `.so`; macOS/Linux/Windows desktop
+>   hosts had to build `luciola-uniffi` locally. `scripts/publish-desktop-native.sh`
+>   and the tagged-release workflow now produce versioned assets with a sha256
+>   manifest; they first appear on the next version tag pushed after this change.
 > - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
 >   Node, build `bindings/luciola-node` from source.
 >
