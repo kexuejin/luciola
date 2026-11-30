@@ -7,6 +7,10 @@
 
 uniffi::setup_scaffolding!();
 
+mod wan_data_stream;
+
+pub use wan_data_stream::{connect_wan_stream, WanDataStream};
+
 use luciola_ip::{is_lan_address as ip_is_lan, is_proxy_tun_address};
 use luciola_net::{is_physical_interface_name, is_virtual_interface_name, NetworkDetector};
 use luciola_proto::{ErrorCode, ErrorInfo};
@@ -1342,14 +1346,41 @@ impl SecureSession {
                 iv
             });
             let mut awaiting_pong = false;
+            /// Drain frames already accepted by `send()` before closing the
+            /// socket. Uses a per-frame stall timeout so slow WAN links making
+            /// forward progress finish flushing, while a half-open or stalled
+            /// peer cannot pin `wan_runtime()` indefinitely.
+            async fn drain_outbound(
+                out_rx: &mut mpsc::Receiver<Vec<u8>>,
+                stream: &mut luciola::link::secure::SecureStream,
+                stats: &LinkStatsCounters,
+            ) {
+                const PER_FRAME_STALL_TIMEOUT: std::time::Duration =
+                    std::time::Duration::from_secs(3);
+                while let Ok(m) = out_rx.try_recv() {
+                    stats
+                        .frames_dequeued
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    match tokio::time::timeout(PER_FRAME_STALL_TIMEOUT, stream.send(&m)).await {
+                        Ok(Ok(())) => {
+                            stats
+                                .frames_sent
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        Ok(Err(_)) | Err(_) => break,
+                    }
+                }
+            }
             loop {
                 let mut buf = Vec::new();
                 tokio::select! {
                     _ = &mut shutdown_rx => {
+                        drain_outbound(&mut out_rx, &mut stream, &stats).await;
                         let _ = stream.shutdown().await;
                         break;
                     }
                     _ = drop_rx.recv() => {
+                        drain_outbound(&mut out_rx, &mut stream, &stats).await;
                         let _ = stream.shutdown().await;
                         break;
                     }
@@ -1608,12 +1639,19 @@ impl SecureSession {
     fn disconnect_locked(&self) {
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // Mark disconnected and drop `outbound_tx` BEFORE signalling
+        // `shutdown_tx`. Because `send()` acquires `outbound_tx.lock()` to
+        // call `try_send`, this barrier guarantees every accepted frame is
+        // already in `out_rx` before the pump's `drain_outbound` runs, and any
+        // concurrent `send()` racing after this point fails closed (`false`)
+        // instead of enqueuing into an abandoned channel.
+        self.connected
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        *self.outbound_tx.lock().unwrap() = None;
+        *self.drop_channel_tx.lock().unwrap() = None;
         if let Some(tx) = self.shutdown_tx.lock().unwrap().take() {
             let _ = tx.send(());
         }
-        *self.outbound_tx.lock().unwrap() = None;
-        self.connected
-            .store(false, std::sync::atomic::Ordering::SeqCst);
         // T3：消息链路断开 → 暂停隧道（拆除活跃转发；注册表/基址保留待恢复）。
         self.tunnel.pause();
     }
@@ -2283,6 +2321,12 @@ pub enum WanFfiError {
         /// Which field was rejected and why.
         detail: String,
     },
+    /// A blocking read or write exceeded its caller-supplied deadline.
+    #[error("wan stream timeout: {detail}")]
+    Timeout {
+        /// Which operation timed out.
+        detail: String,
+    },
 }
 
 impl From<CoreWanError> for WanFfiError {
@@ -2338,6 +2382,15 @@ impl WanChannel {
             detail: "WAN channel lock poisoned".into(),
         })?;
         Ok(guard.take())
+    }
+
+    /// Authenticated peer fingerprint of the underlying stream, captured
+    /// synchronously before `attach_wan_channel` consumes it.
+    pub(crate) fn peer_fingerprint(&self) -> Option<String> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|stream| stream.peer_fingerprint()))
     }
 }
 

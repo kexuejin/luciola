@@ -2305,6 +2305,271 @@ public func FfiConverterTypeWanChannel_lower(_ value: WanChannel) -> UnsafeMutab
 
 
 /**
+ * An authenticated WAN channel exposed as a bounded blocking byte stream.
+ */
+public protocol WanDataStreamProtocol: AnyObject, Sendable {
+    
+    /**
+     * The data plane negotiated when this channel connected (snapshot at
+     * connect time; does not reflect later progressive relay-to-direct
+     * migration).
+     */
+    func channelType()  -> WanChannelKind
+    
+    /**
+     * Whether this peer is the deterministic initiator (`my_pk <= peer_pk`).
+     */
+    func isInitiator()  -> Bool
+    
+    /**
+     * Last session state reported by the engine.
+     */
+    func lastState()  -> String
+    
+    /**
+     * Authenticated peer identity, captured from the engine's `connected`
+     * state callback. Empty until the channel is attached and connected.
+     * Kept in its own slot (not `state.1`) so a terminal transition's detail
+     * can never replace the identity we verified at connect time.
+     */
+    func peerFingerprint()  -> String
+    
+    /**
+     * Read up to `max_bytes` into a single buffer. Blocks until data arrives,
+     * the peer closes (returns an empty frame = EOF), or `timeout_ms` elapses
+     * (`timeout_ms = 0` waits forever). An empty return only means EOF.
+     */
+    func read(maxBytes: UInt32, timeoutMs: UInt64) throws  -> Data
+    
+    /**
+     * Peer socket endpoint, when the transport exposes one.
+     */
+    func remoteAddr()  -> String?
+    
+    /**
+     * Close the stream. Idempotent; wakes any blocked reader with EOF.
+     * Named `shutdown` rather than `close` to avoid colliding with uniffi's
+     * `Disposable.close()` in the generated Kotlin/Swift bindings.
+     */
+    func shutdown() 
+    
+    /**
+     * Write all bytes, split into `chunk_bytes` frames. Retries a full engine
+     * queue with a short backoff until one absolute deadline for the whole
+     * call. Any disconnect or deadline closes the stream and returns an
+     * error — a partially written frame is never reported as success.
+     */
+    func write(data: Data, deadlineMs: UInt64) throws 
+    
+}
+/**
+ * An authenticated WAN channel exposed as a bounded blocking byte stream.
+ */
+open class WanDataStream: WanDataStreamProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_luciola_uniffi_fn_clone_wandatastream(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_luciola_uniffi_fn_free_wandatastream(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * The data plane negotiated when this channel connected (snapshot at
+     * connect time; does not reflect later progressive relay-to-direct
+     * migration).
+     */
+open func channelType() -> WanChannelKind  {
+    return try!  FfiConverterTypeWanChannelKind_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_wandatastream_channel_type(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether this peer is the deterministic initiator (`my_pk <= peer_pk`).
+     */
+open func isInitiator() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_wandatastream_is_initiator(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Last session state reported by the engine.
+     */
+open func lastState() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_wandatastream_last_state(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Authenticated peer identity, captured from the engine's `connected`
+     * state callback. Empty until the channel is attached and connected.
+     * Kept in its own slot (not `state.1`) so a terminal transition's detail
+     * can never replace the identity we verified at connect time.
+     */
+open func peerFingerprint() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_wandatastream_peer_fingerprint(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Read up to `max_bytes` into a single buffer. Blocks until data arrives,
+     * the peer closes (returns an empty frame = EOF), or `timeout_ms` elapses
+     * (`timeout_ms = 0` waits forever). An empty return only means EOF.
+     */
+open func read(maxBytes: UInt32, timeoutMs: UInt64)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeWanFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_wandatastream_read(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(maxBytes),
+        FfiConverterUInt64.lower(timeoutMs),$0
+    )
+})
+}
+    
+    /**
+     * Peer socket endpoint, when the transport exposes one.
+     */
+open func remoteAddr() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_wandatastream_remote_addr(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Close the stream. Idempotent; wakes any blocked reader with EOF.
+     * Named `shutdown` rather than `close` to avoid colliding with uniffi's
+     * `Disposable.close()` in the generated Kotlin/Swift bindings.
+     */
+open func shutdown()  {try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_wandatastream_shutdown(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Write all bytes, split into `chunk_bytes` frames. Retries a full engine
+     * queue with a short backoff until one absolute deadline for the whole
+     * call. Any disconnect or deadline closes the stream and returns an
+     * error — a partially written frame is never reported as success.
+     */
+open func write(data: Data, deadlineMs: UInt64)throws   {try rustCallWithError(FfiConverterTypeWanFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_wandatastream_write(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),
+        FfiConverterUInt64.lower(deadlineMs),$0
+    )
+}
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWanDataStream: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = WanDataStream
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> WanDataStream {
+        return WanDataStream(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: WanDataStream) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WanDataStream {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: WanDataStream, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWanDataStream_lift(_ pointer: UnsafeMutableRawPointer) throws -> WanDataStream {
+    return try FfiConverterTypeWanDataStream.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWanDataStream_lower(_ value: WanDataStream) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeWanDataStream.lower(value)
+}
+
+
+
+
+
+
+/**
  * Multiplexed TCP/UDP port-forwarding session running over one [`WanChannel`].
  * Does not alter the LAN dual-port `SecureSession` tunnel contract.
  */
@@ -6035,6 +6300,14 @@ public enum WanFfiError: Swift.Error {
          * Which field was rejected and why.
          */detail: String
     )
+    /**
+     * A blocking read or write exceeded its caller-supplied deadline.
+     */
+    case Timeout(
+        /**
+         * Which operation timed out.
+         */detail: String
+    )
 }
 
 
@@ -6067,6 +6340,9 @@ public struct FfiConverterTypeWanFfiError: FfiConverterRustBuffer {
             detail: try FfiConverterString.read(from: &buf)
             )
         case 6: return .InvalidConfig(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 7: return .Timeout(
             detail: try FfiConverterString.read(from: &buf)
             )
 
@@ -6108,6 +6384,11 @@ public struct FfiConverterTypeWanFfiError: FfiConverterRustBuffer {
         
         case let .InvalidConfig(detail):
             writeInt(&buf, Int32(6))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case let .Timeout(detail):
+            writeInt(&buf, Int32(7))
             FfiConverterString.write(detail, into: &buf)
             
         }
@@ -7633,6 +7914,25 @@ public func connectWan(config: WanConfig)throws  -> WanChannel  {
 })
 }
 /**
+ * Establish a WAN channel and expose it as a bounded duplex byte stream.
+ *
+ * When `config.room` is empty the engine derives the room from the two pinned
+ * public keys, the PSK and the current rendezvous epoch, and leaves
+ * `config.epoch = 0` so the existing server-epoch realignment still applies.
+ * This is the single place that replaces both shells' local room derivation.
+ * `chunk_bytes = 0` and `max_inbound_bytes = 0` select the engine defaults
+ * (256 KiB chunks, 8 MiB inbound ring).
+ */
+public func connectWanStream(config: WanConfig, chunkBytes: UInt32, maxInboundBytes: UInt32)throws  -> WanDataStream  {
+    return try  FfiConverterTypeWanDataStream_lift(try rustCallWithError(FfiConverterTypeWanFfiError_lift) {
+    uniffi_luciola_uniffi_fn_func_connect_wan_stream(
+        FfiConverterTypeWanConfig_lower(config),
+        FfiConverterUInt32.lower(chunkBytes),
+        FfiConverterUInt32.lower(maxInboundBytes),$0
+    )
+})
+}
+/**
  * Establish an authenticated channel according to `policy` (`LanOnly`, `LanThenWan`, or `WanOnly`).
  *
  * When `policy` is [`RoutePolicyKind::LanThenWan`], `lan_budget_ms == 0` uses a 1500 ms default
@@ -8090,6 +8390,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_luciola_uniffi_checksum_func_connect_wan() != 30765) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_luciola_uniffi_checksum_func_connect_wan_stream() != 55287) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_luciola_uniffi_checksum_func_connect_with_policy() != 35820) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8349,6 +8652,30 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_wanchannel_shutdown() != 26295) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_wandatastream_channel_type() != 54184) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_wandatastream_is_initiator() != 18339) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_wandatastream_last_state() != 50482) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_wandatastream_peer_fingerprint() != 32345) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_wandatastream_read() != 44261) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_wandatastream_remote_addr() != 50931) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_wandatastream_shutdown() != 20706) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_wandatastream_write() != 39998) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_wantunnelsession_channel_type() != 15028) {

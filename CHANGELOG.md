@@ -12,22 +12,43 @@ Entries are newest-first. Short hashes in parentheses are the commits that carry
 change, taken from the repository history; where one change needed several commits the
 primary one is cited.
 
-> **Release state (checked 2026-11-25).** The repository and all four version
-> homes are at **0.12.0** (workspace `Cargo.toml`, path-dep requirements, KMP
-> `version`, npm `version`). `origin/main` was pushed first and tag `v0.12.0`
-> points at the release commit; the published state is:
+> **Release state (checked 2026-11-30).** The source tree and all four version
+> homes are at **0.13.0 (unreleased)** (workspace `Cargo.toml`, path-dep
+> requirements, KMP `version`, npm `version`). `0.13.0` has **not** yet been
+> pushed, tagged, or published to any registry. The latest published state is:
 >
 > - **crates.io — 0.12.0 published and verified.** All seven crates
 >   (`luciola`, `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
 >   `luciola-tunnel`, `luciola-cli`) answer `0.12.0` from the registry API.
-> - **mavenLocal — 0.12.0 published.** `scripts/publish-maven-local.sh` rebuilt
->   the Android `libluciola_uniffi.so` from this source and verified that the
->   `.so` inside `~/.m2/.../luciola-android-0.12.0.aar` has sha256
->   `35df82cf03eb485b6e4061b893d7388afb0a7f34a4376a126f5c4a5ff0c038d5`.
->   All five Gradle modules (`luciola`, `luciola-android`, `luciola-jvm`,
->   `luciola-iosarm64`, `luciola-iossimulatorarm64`) are installed at `0.12.0`.
->   Use `mavenLocal()` only in a local consumer — never in a packaged one.
-> - **Maven Central — NOT published.** The Portal accepted upload
+> - **mavenLocal — 0.12.0 published** (local dev only; never add `mavenLocal()`
+>   to a packaged consumer).
+> - **Maven Central — 0.11.0 latest.** `0.12.0` upload is blocked by the org's
+>   monthly release-size quota (resets 2026-12-01).
+
+## [0.13.0] - Unreleased
+
+### Added
+- **UniFFI (KMP / Swift) blocking WAN duplex byte stream**: `connect_wan_stream`
+  and `WanDataStream` (`read`, `write`, `shutdown`, `channel_type`,
+  `is_initiator`, `remote_addr`, `peer_fingerprint`, `last_state`) with
+  automatic room derivation when `config.room` is empty, bounded inbound ring
+  buffer (fail-loud close on overflow), serialized multi-chunk `write()` with
+  `MAX_FRAME_LEN` validation and absolute deadline, and `WanFfiError::Timeout`.
+
+### Fixed
+- **WAN rendezvous epoch boundary alignment**: `luciola::wan::connect_wan`
+  tolerates ±1-window drift for unpinned auto-derived rooms both before opening
+  signalling and after receiving `server_epoch`, while preserving hand-written
+  rooms and pinned epochs.
+- **WAN shutdown frame flushing & TOCTOU**: `SecureSession::disconnect()` now
+  marks disconnected and drops `outbound_tx` before signalling `shutdown_tx`,
+  and `attach_wan_channel` drains queued outbound frames with a per-frame stall
+  timeout before closing the socket so concurrent `write()` + `shutdown()`
+  cannot silently lose an acknowledged frame.
+
+---
+
+> **Previous release state (checked 2026-11-25 — 0.12.0):**
 >   `8df12837-eb7b-4699-92bc-4a23f07f3405` but the deployment went `FAILED`:
 >   "your organization has reached its monthly release size limit. Grace period
 >   ended 2026-11-24. Usage resets 2026-12-01." repo1 still reports `0.11.0`

@@ -1427,6 +1427,26 @@ internal typealias UniffiVTableCallbackInterfaceTransferListenerUniffiByValue = 
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 @Synchronized
 private fun findLibraryName(componentName: String): String {
     val libOverride = System.getProperty("uniffi.component.$componentName.libraryOverride")
@@ -1482,6 +1502,9 @@ internal object IntegrityCheckingUniffiLib : Library {
             throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
         }
         if (uniffi_luciola_uniffi_checksum_func_connect_wan() != 30765.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
+        if (uniffi_luciola_uniffi_checksum_func_connect_wan_stream() != 55287.toShort()) {
             throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
         }
         if (uniffi_luciola_uniffi_checksum_func_connect_with_policy() != 35820.toShort()) {
@@ -1745,6 +1768,30 @@ internal object IntegrityCheckingUniffiLib : Library {
         if (uniffi_luciola_uniffi_checksum_method_wanchannel_shutdown() != 26295.toShort()) {
             throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
         }
+        if (uniffi_luciola_uniffi_checksum_method_wandatastream_channel_type() != 54184.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
+        if (uniffi_luciola_uniffi_checksum_method_wandatastream_is_initiator() != 18339.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
+        if (uniffi_luciola_uniffi_checksum_method_wandatastream_last_state() != 50482.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
+        if (uniffi_luciola_uniffi_checksum_method_wandatastream_peer_fingerprint() != 32345.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
+        if (uniffi_luciola_uniffi_checksum_method_wandatastream_read() != 44261.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
+        if (uniffi_luciola_uniffi_checksum_method_wandatastream_remote_addr() != 50931.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
+        if (uniffi_luciola_uniffi_checksum_method_wandatastream_shutdown() != 20706.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
+        if (uniffi_luciola_uniffi_checksum_method_wandatastream_write() != 39998.toShort()) {
+            throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+        }
         if (uniffi_luciola_uniffi_checksum_method_wantunnelsession_channel_type() != 15028.toShort()) {
             throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
         }
@@ -1849,6 +1896,9 @@ internal object IntegrityCheckingUniffiLib : Library {
     ): Short
     @JvmStatic
     external fun uniffi_luciola_uniffi_checksum_func_connect_wan(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_func_connect_wan_stream(
     ): Short
     @JvmStatic
     external fun uniffi_luciola_uniffi_checksum_func_connect_with_policy(
@@ -2110,6 +2160,30 @@ internal object IntegrityCheckingUniffiLib : Library {
     ): Short
     @JvmStatic
     external fun uniffi_luciola_uniffi_checksum_method_wanchannel_shutdown(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_method_wandatastream_channel_type(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_method_wandatastream_is_initiator(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_method_wandatastream_last_state(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_method_wandatastream_peer_fingerprint(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_method_wandatastream_read(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_method_wandatastream_remote_addr(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_method_wandatastream_shutdown(
+    ): Short
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_checksum_method_wandatastream_write(
     ): Short
     @JvmStatic
     external fun uniffi_luciola_uniffi_checksum_method_wantunnelsession_channel_type(
@@ -2614,6 +2688,60 @@ internal object UniffiLib : Library {
         uniffiCallStatus: UniffiRustCallStatus,
     ): Unit
     @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_clone_wandatastream(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer?
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_free_wandatastream(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Unit
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_method_wandatastream_channel_type(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_method_wandatastream_is_initiator(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Byte
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_method_wandatastream_last_state(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_method_wandatastream_peer_fingerprint(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_method_wandatastream_read(
+        `ptr`: Pointer?,
+        `maxBytes`: Int,
+        `timeoutMs`: Long,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_method_wandatastream_remote_addr(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_method_wandatastream_shutdown(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Unit
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_method_wandatastream_write(
+        `ptr`: Pointer?,
+        `data`: RustBufferByValue,
+        `deadlineMs`: Long,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Unit
+    @JvmStatic
     external fun uniffi_luciola_uniffi_fn_clone_wantunnelsession(
         `ptr`: Pointer?,
         uniffiCallStatus: UniffiRustCallStatus,
@@ -2750,6 +2878,13 @@ internal object UniffiLib : Library {
     @JvmStatic
     external fun uniffi_luciola_uniffi_fn_func_connect_wan(
         `config`: RustBufferByValue,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer?
+    @JvmStatic
+    external fun uniffi_luciola_uniffi_fn_func_connect_wan_stream(
+        `config`: RustBufferByValue,
+        `chunkBytes`: Int,
+        `maxInboundBytes`: Int,
         uniffiCallStatus: UniffiRustCallStatus,
     ): Pointer?
     @JvmStatic
@@ -5225,6 +5360,268 @@ public object FfiConverterTypeWanChannel: FfiConverter<WanChannel, Pointer> {
 
 
 /**
+ * An authenticated WAN channel exposed as a bounded blocking byte stream.
+ */
+public actual open class WanDataStream: Disposable, WanDataStreamInterface {
+
+    public constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    public actual constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(null))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed: kotlinx.atomicfu.AtomicBoolean = kotlinx.atomicfu.atomic(false)
+    private val callCounter: kotlinx.atomicfu.AtomicLong = kotlinx.atomicfu.atomic(1L)
+
+    private val lock = kotlinx.atomicfu.locks.ReentrantLock()
+
+    private fun <T> synchronized(block: () -> T): T {
+        lock.lock()
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    actual override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    actual override fun close() {
+        synchronized { this.destroy() }
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.value
+            if (c == 0L) {
+                throw IllegalStateException("${this::class::simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this::class::simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiPointerDestroyer(private val pointer: Pointer?) : Disposable {
+        override fun destroy() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.uniffi_luciola_uniffi_fn_free_wandatastream(ptr, status)
+                }
+            }
+        }
+    }
+
+    public fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall { status ->
+            UniffiLib.uniffi_luciola_uniffi_fn_clone_wandatastream(pointer!!, status)
+        }!!
+    }
+
+    
+    /**
+     * The data plane negotiated when this channel connected (snapshot at
+     * connect time; does not reflect later progressive relay-to-direct
+     * migration).
+     */
+    public actual override fun `channelType`(): WanChannelKind {
+        return FfiConverterTypeWanChannelKind.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_wandatastream_channel_type(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Whether this peer is the deterministic initiator (`my_pk <= peer_pk`).
+     */
+    public actual override fun `isInitiator`(): kotlin.Boolean {
+        return FfiConverterBoolean.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_wandatastream_is_initiator(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Last session state reported by the engine.
+     */
+    public actual override fun `lastState`(): kotlin.String {
+        return FfiConverterString.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_wandatastream_last_state(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Authenticated peer identity, captured from the engine's `connected`
+     * state callback. Empty until the channel is attached and connected.
+     * Kept in its own slot (not `state.1`) so a terminal transition's detail
+     * can never replace the identity we verified at connect time.
+     */
+    public actual override fun `peerFingerprint`(): kotlin.String {
+        return FfiConverterString.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_wandatastream_peer_fingerprint(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Read up to `max_bytes` into a single buffer. Blocks until data arrives,
+     * the peer closes (returns an empty frame = EOF), or `timeout_ms` elapses
+     * (`timeout_ms = 0` waits forever). An empty return only means EOF.
+     */
+    @Throws(WanFfiException::class)
+    public actual override fun `read`(`maxBytes`: kotlin.UInt, `timeoutMs`: kotlin.ULong): kotlin.ByteArray {
+        return FfiConverterByteArray.lift(callWithPointer {
+            uniffiRustCallWithError(WanFfiExceptionErrorHandler) { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_wandatastream_read(
+                    it,
+                    FfiConverterUInt.lower(`maxBytes`),
+                    FfiConverterULong.lower(`timeoutMs`),
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Peer socket endpoint, when the transport exposes one.
+     */
+    public actual override fun `remoteAddr`(): kotlin.String? {
+        return FfiConverterOptionalString.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_wandatastream_remote_addr(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Close the stream. Idempotent; wakes any blocked reader with EOF.
+     * Named `shutdown` rather than `close` to avoid colliding with uniffi's
+     * `Disposable.close()` in the generated Kotlin/Swift bindings.
+     */
+    public actual override fun `shutdown`() {
+        callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_wandatastream_shutdown(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        }
+    }
+
+    /**
+     * Write all bytes, split into `chunk_bytes` frames. Retries a full engine
+     * queue with a short backoff until one absolute deadline for the whole
+     * call. Any disconnect or deadline closes the stream and returns an
+     * error — a partially written frame is never reported as success.
+     */
+    @Throws(WanFfiException::class)
+    public actual override fun `write`(`data`: kotlin.ByteArray, `deadlineMs`: kotlin.ULong) {
+        callWithPointer {
+            uniffiRustCallWithError(WanFfiExceptionErrorHandler) { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_wandatastream_write(
+                    it,
+                    FfiConverterByteArray.lower(`data`),
+                    FfiConverterULong.lower(`deadlineMs`),
+                    uniffiRustCallStatus,
+                )
+            }
+        }
+    }
+
+
+    
+    
+    public actual companion object
+    
+}
+
+
+
+
+
+public object FfiConverterTypeWanDataStream: FfiConverter<WanDataStream, Pointer> {
+
+    override fun lower(value: WanDataStream): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): WanDataStream {
+        return WanDataStream(value)
+    }
+
+    override fun read(buf: ByteBuffer): WanDataStream {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(buf.getLong().toPointer())
+    }
+
+    override fun allocationSize(value: WanDataStream): ULong = 8UL
+
+    override fun write(value: WanDataStream, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(lower(value).toLong())
+    }
+}
+
+
+
+/**
  * Multiplexed TCP/UDP port-forwarding session running over one [`WanChannel`].
  * Does not alter the LAN dual-port `SecureSession` tunnel contract.
  */
@@ -6396,6 +6793,9 @@ public object FfiConverterTypeWanFfiError : FfiConverterRustBuffer<WanFfiExcepti
             6 -> WanFfiException.InvalidConfig(
                 FfiConverterString.read(buf),
                 )
+            7 -> WanFfiException.Timeout(
+                FfiConverterString.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -6432,6 +6832,11 @@ public object FfiConverterTypeWanFfiError : FfiConverterRustBuffer<WanFfiExcepti
                 4UL
                 + FfiConverterString.allocationSize(value.`detail`)
             )
+            is WanFfiException.Timeout -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`detail`)
+            )
         }
     }
 
@@ -6464,6 +6869,11 @@ public object FfiConverterTypeWanFfiError : FfiConverterRustBuffer<WanFfiExcepti
             }
             is WanFfiException.InvalidConfig -> {
                 buf.putInt(6)
+                FfiConverterString.write(value.`detail`, buf)
+                Unit
+            }
+            is WanFfiException.Timeout -> {
+                buf.putInt(7)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
@@ -7601,6 +8011,28 @@ public actual fun `connectWan`(`config`: WanConfig): WanChannel {
     return FfiConverterTypeWanChannel.lift(uniffiRustCallWithError(WanFfiExceptionErrorHandler) { uniffiRustCallStatus ->
         UniffiLib.uniffi_luciola_uniffi_fn_func_connect_wan(
             FfiConverterTypeWanConfig.lower(`config`),
+            uniffiRustCallStatus,
+        )
+    }!!)
+}
+
+/**
+ * Establish a WAN channel and expose it as a bounded duplex byte stream.
+ *
+ * When `config.room` is empty the engine derives the room from the two pinned
+ * public keys, the PSK and the current rendezvous epoch, and leaves
+ * `config.epoch = 0` so the existing server-epoch realignment still applies.
+ * This is the single place that replaces both shells' local room derivation.
+ * `chunk_bytes = 0` and `max_inbound_bytes = 0` select the engine defaults
+ * (256 KiB chunks, 8 MiB inbound ring).
+ */
+@Throws(WanFfiException::class)
+public actual fun `connectWanStream`(`config`: WanConfig, `chunkBytes`: kotlin.UInt, `maxInboundBytes`: kotlin.UInt): WanDataStream {
+    return FfiConverterTypeWanDataStream.lift(uniffiRustCallWithError(WanFfiExceptionErrorHandler) { uniffiRustCallStatus ->
+        UniffiLib.uniffi_luciola_uniffi_fn_func_connect_wan_stream(
+            FfiConverterTypeWanConfig.lower(`config`),
+            FfiConverterUInt.lower(`chunkBytes`),
+            FfiConverterUInt.lower(`maxInboundBytes`),
             uniffiRustCallStatus,
         )
     }!!)

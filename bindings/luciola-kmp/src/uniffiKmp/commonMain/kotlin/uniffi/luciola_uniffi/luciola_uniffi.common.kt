@@ -1059,6 +1059,149 @@ public expect open class WanChannel: Disposable, WanChannelInterface {
 
 
 /**
+ * An authenticated WAN channel exposed as a bounded blocking byte stream.
+ */
+public interface WanDataStreamInterface {
+    
+    /**
+     * The data plane negotiated when this channel connected (snapshot at
+     * connect time; does not reflect later progressive relay-to-direct
+     * migration).
+     */
+    public fun `channelType`(): WanChannelKind
+    
+    /**
+     * Whether this peer is the deterministic initiator (`my_pk <= peer_pk`).
+     */
+    public fun `isInitiator`(): kotlin.Boolean
+    
+    /**
+     * Last session state reported by the engine.
+     */
+    public fun `lastState`(): kotlin.String
+    
+    /**
+     * Authenticated peer identity, captured from the engine's `connected`
+     * state callback. Empty until the channel is attached and connected.
+     * Kept in its own slot (not `state.1`) so a terminal transition's detail
+     * can never replace the identity we verified at connect time.
+     */
+    public fun `peerFingerprint`(): kotlin.String
+    
+    /**
+     * Read up to `max_bytes` into a single buffer. Blocks until data arrives,
+     * the peer closes (returns an empty frame = EOF), or `timeout_ms` elapses
+     * (`timeout_ms = 0` waits forever). An empty return only means EOF.
+     */
+    @Throws(WanFfiException::class)
+    public fun `read`(`maxBytes`: kotlin.UInt, `timeoutMs`: kotlin.ULong): kotlin.ByteArray
+    
+    /**
+     * Peer socket endpoint, when the transport exposes one.
+     */
+    public fun `remoteAddr`(): kotlin.String?
+    
+    /**
+     * Close the stream. Idempotent; wakes any blocked reader with EOF.
+     * Named `shutdown` rather than `close` to avoid colliding with uniffi's
+     * `Disposable.close()` in the generated Kotlin/Swift bindings.
+     */
+    public fun `shutdown`()
+    
+    /**
+     * Write all bytes, split into `chunk_bytes` frames. Retries a full engine
+     * queue with a short backoff until one absolute deadline for the whole
+     * call. Any disconnect or deadline closes the stream and returns an
+     * error — a partially written frame is never reported as success.
+     */
+    @Throws(WanFfiException::class)
+    public fun `write`(`data`: kotlin.ByteArray, `deadlineMs`: kotlin.ULong)
+    
+    public companion object
+}
+
+
+/**
+ * An authenticated WAN channel exposed as a bounded blocking byte stream.
+ */
+public expect open class WanDataStream: Disposable, WanDataStreamInterface {
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("ConvertSecondaryConstructorToPrimary")
+    public constructor(noPointer: NoPointer)
+
+    
+
+    override fun destroy()
+    override fun close()
+
+    
+    /**
+     * The data plane negotiated when this channel connected (snapshot at
+     * connect time; does not reflect later progressive relay-to-direct
+     * migration).
+     */
+    public override fun `channelType`(): WanChannelKind
+    
+    /**
+     * Whether this peer is the deterministic initiator (`my_pk <= peer_pk`).
+     */
+    public override fun `isInitiator`(): kotlin.Boolean
+    
+    /**
+     * Last session state reported by the engine.
+     */
+    public override fun `lastState`(): kotlin.String
+    
+    /**
+     * Authenticated peer identity, captured from the engine's `connected`
+     * state callback. Empty until the channel is attached and connected.
+     * Kept in its own slot (not `state.1`) so a terminal transition's detail
+     * can never replace the identity we verified at connect time.
+     */
+    public override fun `peerFingerprint`(): kotlin.String
+    
+    /**
+     * Read up to `max_bytes` into a single buffer. Blocks until data arrives,
+     * the peer closes (returns an empty frame = EOF), or `timeout_ms` elapses
+     * (`timeout_ms = 0` waits forever). An empty return only means EOF.
+     */
+    @Throws(WanFfiException::class)
+    public override fun `read`(`maxBytes`: kotlin.UInt, `timeoutMs`: kotlin.ULong): kotlin.ByteArray
+    
+    /**
+     * Peer socket endpoint, when the transport exposes one.
+     */
+    public override fun `remoteAddr`(): kotlin.String?
+    
+    /**
+     * Close the stream. Idempotent; wakes any blocked reader with EOF.
+     * Named `shutdown` rather than `close` to avoid colliding with uniffi's
+     * `Disposable.close()` in the generated Kotlin/Swift bindings.
+     */
+    public override fun `shutdown`()
+    
+    /**
+     * Write all bytes, split into `chunk_bytes` frames. Retries a full engine
+     * queue with a short backoff until one absolute deadline for the whole
+     * call. Any disconnect or deadline closes the stream and returns an
+     * error — a partially written frame is never reported as success.
+     */
+    @Throws(WanFfiException::class)
+    public override fun `write`(`data`: kotlin.ByteArray, `deadlineMs`: kotlin.ULong)
+    
+
+    
+    public companion object
+}
+
+
+
+
+/**
  * Multiplexed TCP/UDP port-forwarding session running over one [`WanChannel`].
  * Does not alter the LAN dual-port `SecureSession` tunnel contract.
  */
@@ -2365,6 +2508,19 @@ public sealed class WanFfiException: kotlin.Exception() {
             get() = "detail=${ `detail` }"
     }
     
+    /**
+     * A blocking read or write exceeded its caller-supplied deadline.
+     */
+    public class Timeout(
+        /**
+         * Which operation timed out.
+         */
+        public val `detail`: kotlin.String,
+    ) : WanFfiException() {
+        override val message: String
+            get() = "detail=${ `detail` }"
+    }
+    
 }
 
 
@@ -2589,6 +2745,19 @@ public expect fun `comparisonPin`(`localPk`: kotlin.ByteArray, `remotePk`: kotli
  */
 @Throws(WanFfiException::class)
 public expect fun `connectWan`(`config`: WanConfig): WanChannel
+
+/**
+ * Establish a WAN channel and expose it as a bounded duplex byte stream.
+ *
+ * When `config.room` is empty the engine derives the room from the two pinned
+ * public keys, the PSK and the current rendezvous epoch, and leaves
+ * `config.epoch = 0` so the existing server-epoch realignment still applies.
+ * This is the single place that replaces both shells' local room derivation.
+ * `chunk_bytes = 0` and `max_inbound_bytes = 0` select the engine defaults
+ * (256 KiB chunks, 8 MiB inbound ring).
+ */
+@Throws(WanFfiException::class)
+public expect fun `connectWanStream`(`config`: WanConfig, `chunkBytes`: kotlin.UInt, `maxInboundBytes`: kotlin.UInt): WanDataStream
 
 /**
  * Establish an authenticated channel according to `policy` (`LanOnly`, `LanThenWan`, or `WanOnly`).

@@ -194,6 +194,39 @@ async fn open_signaling(
     .await
 }
 
+/// Whether a room was derived from a given local epoch, allowing a one-window
+/// tolerance. `connect_wan` reads `current_epoch()` itself, while a host that
+/// derived the room just before a 10-minute boundary (e.g. the uniffi
+/// `connect_wan_stream`) can be one window behind. Without the tolerance the
+/// realignment guard below would silently skip, leaving the two peers in
+/// different rooms. Only ever called when the caller left the epoch unpinned.
+fn room_matches_epoch(room: &str, epoch: u64, derive: &impl Fn(u64) -> String) -> bool {
+    derive(epoch) == room
+        || derive(epoch.saturating_sub(1)) == room
+        || derive(epoch.saturating_add(1)) == room
+}
+
+/// If `room` was auto-derived within one window of `local_epoch`, return the
+/// room aligned to `target_epoch` whenever either the room or epoch differs.
+/// Hand-written rooms (outside the ±1 window) return `None` so we never move
+/// the caller to a room the peer is not listening on.
+fn realign_room_for_epoch(
+    room: &str,
+    local_epoch: u64,
+    target_epoch: u64,
+    derive: &impl Fn(u64) -> String,
+) -> Option<String> {
+    if !room_matches_epoch(room, local_epoch, derive) {
+        return None;
+    }
+    let aligned = derive(target_epoch);
+    if aligned == room && target_epoch == local_epoch {
+        None
+    } else {
+        Some(aligned)
+    }
+}
+
 /// Establish a WAN secure channel.
 ///
 /// Order of attempts: encrypted candidate exchange over WSS → simultaneous UDP
@@ -216,6 +249,29 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
         current_epoch()
     };
     let mut room = config.room.clone();
+    let derive = |at: u64| {
+        crate::pairing::derive_rendezvous_room_id_flexible(
+            &config.my_public_key,
+            &config.peer_public_key,
+            Some(config.psk.as_slice()),
+            Some(at),
+        )
+    };
+
+    // If the caller derived the room just before a 10-minute boundary and left
+    // `epoch = 0`, align the room to our freshly-read `epoch` BEFORE opening
+    // signalling so `room` and the AAD-bound `epoch` never disagree (even when
+    // the server's clock matches `epoch` or omits the `server_epoch` header).
+    if !epoch_pinned {
+        if let Some(aligned) = realign_room_for_epoch(&room, epoch, epoch, &derive) {
+            tracing::debug!(
+                local_epoch = epoch,
+                "aligning boundary-straddling rendezvous room to local epoch"
+            );
+            room = aligned;
+            config.room = room.clone();
+        }
+    }
 
     // Validate and authenticate first: an invalid endpoint or missing PSK
     // must not cause a public STUN query (or any third-party contact).
@@ -235,32 +291,17 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
     // behaviour.
     if !epoch_pinned {
         if let Some(server_epoch) = signal.server_epoch {
-            if server_epoch != epoch {
-                let derive = |at: u64| {
-                    crate::pairing::derive_rendezvous_room_id_flexible(
-                        &config.my_public_key,
-                        &config.peer_public_key,
-                        Some(config.psk.as_slice()),
-                        Some(at),
-                    )
-                };
-                let aligned = if room == derive(epoch) {
-                    derive(server_epoch)
-                } else {
-                    String::new()
-                };
-                if !aligned.is_empty() {
-                    tracing::debug!(
-                        local_epoch = epoch,
-                        server_epoch,
-                        "realigning rendezvous room to the signalling server's epoch"
-                    );
-                    room = aligned;
-                    epoch = server_epoch;
-                    signal = open_signaling(&config, &room, epoch).await?;
-                    config.room = room.clone();
-                    config.epoch = epoch;
-                }
+            if let Some(aligned) = realign_room_for_epoch(&room, epoch, server_epoch, &derive) {
+                tracing::debug!(
+                    local_epoch = epoch,
+                    server_epoch,
+                    "realigning rendezvous room to the signalling server's epoch"
+                );
+                room = aligned;
+                epoch = server_epoch;
+                signal = open_signaling(&config, &room, epoch).await?;
+                config.room = room.clone();
+                config.epoch = epoch;
             }
         }
     }
@@ -500,6 +541,46 @@ mod tests {
             .unwrap()
             .as_secs();
         assert_eq!(current_epoch(), now / 600);
+    }
+
+    #[test]
+    fn room_matches_epoch_tolerates_one_window_drift_but_not_arbitrary_rooms() {
+        let derive = |at: u64| format!("room-{at}");
+        // Same window and one window either side (the boundary flip a host can
+        // hit between deriving the room and connect_wan re-reading the clock).
+        assert!(room_matches_epoch("room-100", 100, &derive));
+        assert!(room_matches_epoch("room-99", 100, &derive));
+        assert!(room_matches_epoch("room-101", 100, &derive));
+        // A hand-written or two-window-stale room must NOT be realigned — that
+        // would move us somewhere the peer is not listening (mod.rs:229-233).
+        assert!(!room_matches_epoch("room-98", 100, &derive));
+        assert!(!room_matches_epoch("room-102", 100, &derive));
+        assert!(!room_matches_epoch("hand-written", 100, &derive));
+        // Epoch 0 has no previous window (saturating_sub).
+        assert!(room_matches_epoch("room-0", 0, &derive));
+    }
+
+    #[test]
+    fn realign_room_fixes_boundary_straddle_even_when_target_equals_local_epoch() {
+        let derive = |at: u64| format!("room-{at}");
+        // Caller derived room at epoch 99 right before the boundary; connect_wan
+        // reads local epoch 100 (and server_epoch is also 100). Must still align!
+        assert_eq!(
+            realign_room_for_epoch("room-99", 100, 100, &derive),
+            Some("room-100".to_string())
+        );
+        // Already aligned to both room and epoch -> no reconnect needed.
+        assert_eq!(realign_room_for_epoch("room-100", 100, 100, &derive), None);
+        // Server skewed by one window -> realign to server_epoch.
+        assert_eq!(
+            realign_room_for_epoch("room-100", 100, 101, &derive),
+            Some("room-101".to_string())
+        );
+        // Hand-written room is never realigned even when epochs differ.
+        assert_eq!(
+            realign_room_for_epoch("hand-written", 100, 101, &derive),
+            None
+        );
     }
 
     /// Two peers meet on a local blind-forwarding WebSocket (the same shape as

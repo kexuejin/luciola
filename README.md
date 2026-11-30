@@ -69,16 +69,17 @@ node server.js       # then open http://localhost:3000
 
 ## Quick Start
 
-> **0.12.0 release state.** The source tree is at `0.12.0`: it adds the WAN
-> message data plane, a shared file-transfer driver, a multi-peer hub, explicit
-> route policy and a standalone WAN tunnel to **all three binding surfaces**.
-> All seven crates are published on crates.io, the iOS xcframework is attached
-> to tag `v0.12.0`, and the KMP modules are in local `~/.m2`. **Maven Central
-> publication is blocked** by the org's monthly release-size quota (grace period
-> ended 2026-11-24, resets 2026-12-01), so the Maven snippets below still use the
-> last Central version, `0.11.0`; do not document a Central `0.12.0` coordinate
-> as available. `@luciola/core` is still source-only on npm. See
-> [CHANGELOG.md](CHANGELOG.md) §0.12.0.
+> **0.13.0 source-tree state (unreleased).** The source tree is at `0.13.0`:
+> on top of `0.12.0` (WAN message data plane, file-transfer driver, multi-peer
+> hub, explicit route policy, standalone WAN tunnel), it adds the blocking
+> bounded duplex byte stream `connect_wan_stream` / `WanDataStream` and
+> `WanFfiError::Timeout` to the **uniffi (KMP / Swift)** surface, plus ±1-window
+> rendezvous epoch realignment in `luciola::wan::connect_wan`. `0.13.0` is **not
+> yet published** — the latest published crates.io release is `0.12.0` (all
+> seven crates) with the iOS xcframework on tag `v0.12.0`, and the latest Maven
+> Central coordinate is still `0.11.0` (**Maven Central publication is blocked**
+> by the org's monthly release-size quota, resetting 2026-12-01). `@luciola/core`
+> is still source-only on npm. See [CHANGELOG.md](CHANGELOG.md) §0.13.0.
 
 ### Install
 
@@ -123,10 +124,12 @@ luciola-tunnel = "0.12.0" # mux v2 forwarding (the tunnel section below)
 > `io.github.kexuejin:luciola:0.11.0`; do **not** add `mavenLocal()` to a
 > normal consumer — a stale local build can silently shadow the artifact.
 
-> **Since 0.11.0 (0.12.0, on crates.io):** the uniffi (KMP/Swift) and Node
-> surfaces now also carry the WAN message data plane, file transfer and tunnel
-> sessions. The "Rust-core + CLI only" restriction above describes the published
-> 0.11.0 line, not this source tree.
+> **Since 0.11.0 (`0.12.0` on crates.io; `0.13.0` in source tree):** the uniffi
+> (KMP/Swift) and Node surfaces now carry the WAN message data plane, file
+> transfer and tunnel sessions, and `0.13.0` (in-tree) adds `connect_wan_stream`
+> / `WanDataStream` / `WanFfiError::Timeout` on the uniffi (KMP/Swift) surface.
+> The "Rust-core + CLI only" restriction above describes the published 0.11.0
+> line, not this source tree.
 
 > **Previous release 0.10.0** (2026-11-05) carried the structured error
 > taxonomy and the transfer CLI. Breaking changes in 0.11.0 (WAN handshake,

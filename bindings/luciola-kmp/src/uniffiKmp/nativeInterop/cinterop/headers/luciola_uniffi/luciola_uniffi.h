@@ -363,6 +363,26 @@ RustBuffer uniffi_luciola_uniffi_fn_method_wanchannel_remote_addr(void * ptr, Un
 );
 void uniffi_luciola_uniffi_fn_method_wanchannel_shutdown(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
+void * uniffi_luciola_uniffi_fn_clone_wandatastream(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_free_wandatastream(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_wandatastream_channel_type(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+int8_t uniffi_luciola_uniffi_fn_method_wandatastream_is_initiator(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_wandatastream_last_state(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_wandatastream_peer_fingerprint(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_wandatastream_read(void * ptr, int32_t maxBytes, int64_t timeoutMs, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_wandatastream_remote_addr(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_method_wandatastream_shutdown(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_method_wandatastream_write(void * ptr, RustBuffer data, int64_t deadlineMs, UniffiRustCallStatus *_Nonnull out_status
+);
 void * uniffi_luciola_uniffi_fn_clone_wantunnelsession(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
 void uniffi_luciola_uniffi_fn_free_wantunnelsession(void * ptr, UniffiRustCallStatus *_Nonnull out_status
@@ -411,6 +431,8 @@ RustBuffer uniffi_luciola_uniffi_fn_func_classify_error(RustBuffer codeOrDetail,
 RustBuffer uniffi_luciola_uniffi_fn_func_comparison_pin(RustBuffer localPk, RustBuffer remotePk, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_luciola_uniffi_fn_func_connect_wan(RustBuffer config, UniffiRustCallStatus *_Nonnull out_status
+);
+void * uniffi_luciola_uniffi_fn_func_connect_wan_stream(RustBuffer config, int32_t chunkBytes, int32_t maxInboundBytes, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_luciola_uniffi_fn_func_connect_with_policy(RustBuffer policy, int64_t lanBudgetMs, RustBuffer lan, RustBuffer wan, UniffiRustCallStatus *_Nonnull out_status
 );
@@ -620,6 +642,9 @@ int16_t uniffi_luciola_uniffi_checksum_func_comparison_pin(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_connect_wan(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_func_connect_wan_stream(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_connect_with_policy(void
@@ -881,6 +906,30 @@ int16_t uniffi_luciola_uniffi_checksum_method_wanchannel_remote_addr(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_method_wanchannel_shutdown(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_wandatastream_channel_type(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_wandatastream_is_initiator(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_wandatastream_last_state(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_wandatastream_peer_fingerprint(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_wandatastream_read(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_wandatastream_remote_addr(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_wandatastream_shutdown(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_wandatastream_write(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_method_wantunnelsession_channel_type(void
