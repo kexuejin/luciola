@@ -36,7 +36,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build and stage ${{ matrix.platform }} native library
         shell: bash
-        run: ./scripts/publish-desktop-native.sh
+        run: |
+          set -euo pipefail
+          ./scripts/publish-desktop-native.sh
+          # The script writes the manifest once per *version* root, which is right
+          # for a local single-platform run and fatal in a matrix: all three
+          # runners upload the artifact path `v<ver>/SHA256SUMS`, `merge-multiple`
+          # collapses them onto one file, and the merge step below then finds no
+          # source manifest at all. Park each platform's copy beside its library,
+          # which is where the merge step looks for it.
+          VERSION=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
+          mv "dist/desktop-native/v$VERSION/SHA256SUMS" \
+             "dist/desktop-native/v$VERSION/${{ matrix.platform }}/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-native-${{ matrix.platform }}
@@ -62,7 +73,18 @@ jobs:
           find dist/desktop-native -name SHA256SUMS -type f ! -path "$OUT" -exec cat {} + \
             | sort -u > "$OUT.all"
           mv "$OUT.all" "$OUT"
-          echo "==> merged manifest:"; cat "$OUT"
+          # An empty or one-platform manifest used to reach `gh release upload`
+          # and come back as "HTTP 400: Bad Content-Length" on the zero-byte
+          # asset — a failure at the wrong layer, naming the wrong cause. Fail
+          # here instead, where the missing input is still visible.
+          test -s "$OUT" || { echo "merged manifest is empty" >&2; exit 1; }
+          platforms=$(cut -f3 "$OUT" | sort -u | tr '\n' ' ')
+          echoes=$(wc -l < "$OUT")
+          echo "==> merged manifest: $echoes line(s), platform(s): $platforms"
+          cat "$OUT"
+          [ "$echoes" -eq 3 ] || { echo "expected 3 asset lines, got $echoes" >&2; exit 1; }
+          [ "$platforms" = "linux macos windows " ] || {
+            echo "expected platforms 'linux macos windows', got '$platforms'" >&2; exit 1; }
           # Every listed file must exist and hash correctly before upload.
           while IFS=$'\t' read -r v u p expected rel; do
             [ -n "${expected:-}" ] || continue
@@ -81,5 +103,15 @@ jobs:
           VERSION=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "$TAG" --notes "Desktop native release assets for $VERSION"
-          gh release upload "$TAG" dist/desktop-native/v$VERSION/*/* \
+          # Name the three libraries explicitly: a `*/*` glob also matches the
+          # per-platform manifests, whose basename is `SHA256SUMS` like the merged
+          # one, and two assets sharing a basename in one upload is an error.
+          mapfile -t ASSETS < <(
+            find "dist/desktop-native/v$VERSION" -mindepth 2 -maxdepth 2 -type f \
+              \( -name '*.dylib' -o -name '*.so' -o -name '*.dll' \) | sort
+          )
+          [ "${#ASSETS[@]}" -eq 3 ] || {
+            echo "expected 3 native libraries, found ${#ASSETS[@]}" >&2; exit 1; }
+          gh release upload "$TAG" "${ASSETS[@]}" \
             "dist/desktop-native/v$VERSION/SHA256SUMS" --clobber
+
