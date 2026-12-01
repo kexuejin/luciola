@@ -1,6 +1,6 @@
 {
   "name": "@luciola/core",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "description": "Lightweight, resilient LAN peer discovery and interface intelligence for Node.js",
   "main": "index.js",
   "types": "index.d.ts",
