@@ -115,8 +115,7 @@ pub struct WanConfig {
     /// `all_proxy` as a fallback; `NO_PROXY` / `no_proxy` and loopback hosts
     /// bypass it. `Some("")` disables proxying entirely, and `Some(url)` forces
     /// that one proxy regardless of the environment. Only plain `http://`
-    /// proxies are supported. Explicit proxy configuration is Rust-core/CLI
-    /// only; binding surfaces rely on the environment.
+    /// proxies are supported.
     pub proxy: Option<String>,
 }
 
@@ -543,6 +542,26 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
     .map_err(|e| WanError::Handshake(e.to_string()))?;
     stream.set_channel_type(ChannelType::RelayForwarded);
     Ok(stream)
+}
+
+/// Internal fuzzing entry point for the UDP ARQ datagram parser.
+#[doc(hidden)]
+pub fn fuzz_parse_udp_packet(buf: &[u8]) -> Option<(u8, u64, u64, usize)> {
+    udp::parse_packet(buf).map(|(kind, seq, ack, payload)| (kind, seq, ack, payload.len()))
+}
+
+/// Internal fuzzing entry point for WAN signalling v1/v2 frame decoding.
+#[doc(hidden)]
+pub fn fuzz_open_signaling_frame(wire: &[u8]) {
+    let key = [0x42u8; 32];
+    let mut last_seq = 0u64;
+    let _ = signaling::open(
+        &key,
+        "00112233445566778899aabbccddeeff",
+        1,
+        &mut last_seq,
+        wire,
+    );
 }
 
 #[cfg(test)]

@@ -1,0 +1,35 @@
+name: Protocol Fuzzing
+
+on:
+  schedule:
+    # Weekly scheduled smoke fuzzing (Sunday 03:00 UTC)
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      max_total_time:
+        description: 'Seconds per fuzz target'
+        required: false
+        default: '30'
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - fuzz_stun
+          - fuzz_arq_packet
+          - fuzz_signaling_v2
+          - fuzz_mux_frame
+          - fuzz_transfer_meta
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Run ${{ matrix.target }}
+        run: |
+          SECONDS_BUDGET="${{ github.event.inputs.max_total_time || '30' }}"
+          cargo +nightly fuzz run "${{ matrix.target }}" -- -max_total_time="$SECONDS_BUDGET"
