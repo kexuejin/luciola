@@ -257,7 +257,14 @@ shell rather than the API they should target.
 2. Regenerate every binding surface (§3); confirm the generated nativeMain uses cinterop.
 3. Run the full local gate (§2).
 4. `scripts/publish-crates.sh`, then `scripts/publish-central.sh`; use
-   `scripts/publish-maven-local.sh` for local consumers.
+   `scripts/publish-maven-local.sh` for local consumers. That script refuses to
+   start on a dirty tree (`LUCIOLA_ALLOW_DIRTY_PUBLISH=1` overrides): an AAR built
+   from uncommitted sources cannot be traced to a commit, and the Rust build here
+   is bit-reproducible, so a sha that does not match a clean rebuild means the
+   bytes came from somewhere else. This is not hypothetical — a 0.13.1 AAR was
+   published whose embedded `.so` matched no commit, because a concurrent editor
+   changed `crates/luciola/src/wan/*` while the build was running. `--check` runs
+   the preflight without building.
 5. Verify the artifact is readable from the registry afterwards, then update
    README/CHANGELOG to the **verified** number, not the intended one:
 

@@ -8,6 +8,33 @@ cd "$(dirname "$0")/.."
 KMP=bindings/luciola-kmp
 SO_DIR="$KMP/src/androidMain/jniLibs/arm64-v8a"
 
+# An artifact is only worth publishing if you can say which commit produced it.
+# A dirty tree means the AAR cannot be traced to a commit at all — and a build
+# that started on a clean tree can still pick up a concurrent editor's writes
+# half-way through (this actually happened: a 0.13.1 AAR was published whose
+# native library matched no commit). The Rust build is bit-reproducible here, so
+# the cheapest defense is to refuse to start on a dirty tree.
+DIRTY=$(git status --porcelain --untracked-files=no)
+if [ -n "$DIRTY" ]; then
+  echo "Refusing to publish: the working tree has uncommitted changes." >&2
+  printf '%s\n' "$DIRTY" | sed 's/^/  /' >&2
+  echo "  The AAR would not be traceable to any commit. Commit or stash first," >&2
+  echo "  or set LUCIOLA_ALLOW_DIRTY_PUBLISH=1 to publish untraceable bytes anyway." >&2
+  if [ -z "${LUCIOLA_ALLOW_DIRTY_PUBLISH:-}" ]; then
+    exit 1
+  fi
+  echo "  LUCIOLA_ALLOW_DIRTY_PUBLISH=1 — continuing with untraceable sources." >&2
+fi
+SRC_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+echo "Source: $SRC_SHA${DIRTY:+ (dirty)}"
+
+# --check: run the preflight only (the guard plus the version this tree would
+# publish) without building or writing to ~/.m2. Used by the guard's own test.
+if [ "${1:-}" = "--check" ]; then
+  echo "Preflight OK: would publish $(grep -m1 '^version = ' "$KMP/build.gradle.kts" | sed 's/.*"\(.*\)".*/\1/') from $SRC_SHA${DIRTY:+ + uncommitted changes}"
+  exit 0
+fi
+
 echo "==> [1/3] Building Rust core for Android (arm64-v8a, release)..."
 if ! command -v cargo-ndk >/dev/null 2>&1; then
   echo "cargo-ndk not found. Install with: cargo install cargo-ndk" >&2
@@ -102,6 +129,7 @@ if [ "$AAR_SHA" != "$SO_SHA" ]; then
   exit 1
 fi
 echo "OK: $AAR contains jni/arm64-v8a/libluciola_uniffi.so (sha256 $SO_SHA)"
+echo "    built from $SRC_SHA${DIRTY:+ + uncommitted changes}"
 echo "Done (mavenLocal). Consumers: implementation(\"io.github.kexuejin:luciola-android:$VERSION\")"
 echo "Remote (Central) when ready: set CENTRAL_URL/CENTRAL_USER/CENTRAL_TOKEN env + GPG"
 echo "  signingKey/signingPassword gradle properties, then rerun this script."
