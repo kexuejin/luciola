@@ -268,7 +268,7 @@ basename, so download them with `gh release download v0.13.1 --pattern 'liblucio
 
 - 📖 **[Integration handbook](docs/INTEGRATION.md)** — ports, Android foreground service & freezer behavior, trust/pairing UX, secure-channel states, tunnel control plane, troubleshooting table (every row from live testing).
 - 🔐 **[Security policy](SECURITY.md)** — cryptographic inventory, pre-audit status, review checklist.
-- 📦 **Releasing** — `scripts/publish-crates.sh` (crates.io), `scripts/publish-central.sh` (Maven Central), `scripts/publish-maven-local.sh` (local Maven); native artifacts never enter git.
+- 📦 **Releasing** — `scripts/publish-crates.sh` (crates.io), `scripts/publish-central.sh` (Maven Central), `scripts/publish-maven-local.sh` (local Maven), `scripts/publish-desktop-native.sh` (desktop libraries); native artifacts never enter git. Afterwards `scripts/verify-release-state.sh --deep` reads every surface back and reports `OK` / `WARN` (not verified) / `FAIL` (verified broken) instead of trusting the bump.
 
 ## Architecture
 

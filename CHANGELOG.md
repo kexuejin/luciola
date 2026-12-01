@@ -88,53 +88,6 @@ primary one is cited.
   automatic room derivation when `config.room` is empty, bounded inbound ring
   buffer (fail-loud close on overflow), serialized multi-chunk `write()` with
   `MAX_FRAME_LEN` validation and absolute deadline, and `WanFfiError::Timeout`.
-
-### Fixed
-- **WAN rendezvous epoch boundary alignment**: `luciola::wan::connect_wan`
-  tolerates ±1-window drift for unpinned auto-derived rooms both before opening
-  signalling and after receiving `server_epoch`, while preserving hand-written
-  rooms and pinned epochs.
-- **WAN shutdown frame flushing & TOCTOU**: `SecureSession::disconnect()` now
-  marks disconnected and drops `outbound_tx` before signalling `shutdown_tx`,
-  and `attach_wan_channel` drains queued outbound frames with a per-frame stall
-  timeout before closing the socket so concurrent `write()` + `shutdown()`
-  cannot silently lose an acknowledged frame.
-
----
-
-> **Previous release state (checked 2026-11-25 — 0.12.0):**
->   `8df12837-eb7b-4699-92bc-4a23f07f3405` but the deployment went `FAILED`:
->   "your organization has reached its monthly release size limit. Grace period
->   ended 2026-11-24. Usage resets 2026-12-01." repo1 still reports `0.11.0`
->   as `latest`/`release`. Retrying before the reset would only create another
->   failed deployment; re-run `scripts/publish-central.sh` from this commit
->   after 2026-12-01. Do not document a Central `0.12.0` coordinate as available.
-> - **iOS — 0.12.0 published.** `LuciolaUniFFI-0.12.0.zip` (34,288,083 bytes;
->   xcframework for device and simulator plus `luciola_uniffi.swift`) with
->   sha256 `220d1437e5a7e495d46e0548675e392ce2adb8cdcf76653511ea9ba796c35149`
->   and its `.sha256` are release assets on tag `v0.12.0`.
-> - **Desktop native libraries — missing from `v0.11.0` and `v0.12.0` (known gap).**
->   The KMP publishes only carry the Android `.so`; macOS/Linux/Windows desktop
->   hosts had to build `luciola-uniffi` locally. `scripts/publish-desktop-native.sh`
->   and the tagged-release workflow now produce versioned assets with a sha256
->   manifest; they first appear on the next version tag pushed after this change.
-> - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
->   Node, build `bindings/luciola-node` from source.
->
-> A packaging-only fix, `96d1bf3` (declare `tokio/rt` and `tokio/macros` in the
-> crates that use `tokio::select!`), landed on `main` after the tag because
-> `cargo publish` verifies each crate in isolation and workspace feature
-> unification had hidden the missing features. The tag was not rewritten; the
-> crates.io artifacts were built from that fix. The `0.11.0-local.*` coordinates
-> remain in `~/.m2` from the earlier validation cycle and are superseded. A
-> consumer that needs an engine change that is not released on a public
-> registry must pin the **git commit**, not a version number:
-> `{ git = "https://github.com/kexuejin/luciola", rev = "<sha>" }`.
-
-## [Unreleased]
-
-### Added
-
 - **Native IPv6 WAN data plane.** `gather_traversal_session` now binds one
   dual-stack UDP socket (`[::]` with `IPV6_V6ONLY` cleared) and reuses it for
   STUN, hole punching and the ARQ data plane, so peers that both have a global
@@ -151,12 +104,33 @@ primary one is cited.
   IPv4-mapped receive sources are canonicalised before strict source
   comparison, and the handshake diagnostic address stays plain IPv4.
 
+### Fixed
+- **WAN rendezvous epoch boundary alignment**: `luciola::wan::connect_wan`
+  tolerates ±1-window drift for unpinned auto-derived rooms both before opening
+  signalling and after receiving `server_epoch`, while preserving hand-written
+  rooms and pinned epochs.
+- **WAN shutdown frame flushing & TOCTOU**: `SecureSession::disconnect()` now
+  marks disconnected and drops `outbound_tx` before signalling `shutdown_tx`,
+  and `attach_wan_channel` drains queued outbound frames with a per-frame stall
+  timeout before closing the socket so concurrent `write()` + `shutdown()`
+  cannot silently lose an acknowledged frame.
+
 ## [0.12.0] — 2026-11-25
 
 Changes landed on top of `0.11.0`, carried by c524ebc (hardening), a971e0e
 (FFI and version bump), abf0e96 (signaling), e14415e (CI) and 96d1bf3
 (packaging fix). Published to crates.io, mavenLocal and the `v0.12.0` GitHub
 release; Maven Central is blocked by the org's monthly release-size quota.
+
+A packaging-only fix, `96d1bf3` (declare `tokio/rt` and `tokio/macros` in the
+crates that use `tokio::select!`), landed on `main` after the tag because
+`cargo publish` verifies each crate in isolation and workspace feature
+unification had hidden the missing features. The tag was not rewritten; the
+crates.io artifacts were built from that fix. The `0.11.0-local.*` coordinates
+remain in `~/.m2` from the earlier validation cycle and are superseded. A
+consumer that needs an engine change that is not released on a public
+registry must pin the **git commit**, not a version number:
+`{ git = "https://github.com/kexuejin/luciola", rev = "<sha>" }`.
 
 ### Verification (2026-11-25)
 

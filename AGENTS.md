@@ -258,8 +258,30 @@ shell rather than the API they should target.
 3. Run the full local gate (§2).
 4. `scripts/publish-crates.sh`, then `scripts/publish-central.sh`; use
    `scripts/publish-maven-local.sh` for local consumers.
-5. Verify the artifact is readable from the registry afterwards (§4 curl checks), then
-   update README/CHANGELOG to the **verified** number, not the intended one.
+5. Verify the artifact is readable from the registry afterwards, then update
+   README/CHANGELOG to the **verified** number, not the intended one:
+
+   ```
+   ./scripts/verify-release-state.sh --deep
+   ```
+
+   It reads crates.io, Maven Central, mavenLocal, npm and the tag's release assets
+   and prints a three-way verdict: `OK`, `WARN` (**not verified** — surface
+   unreachable, or Central's quota gate), `FAIL` (**verified broken** — the
+   registry answered and our version is missing). Only `FAIL` exits non-zero.
+   `--require-central` promotes a missing Central version to `FAIL`; `--self-test`
+   proves both directions offline, because a verifier that can only pass is worse
+   than no verifier.
+
+   **Release assets are a state, not a side effect.** `v0.11.0`–`v0.13.0` claimed
+   desktop native libraries in the workflow but had none on the page: three matrix
+   runners wrote their manifest to one path, `merge-multiple` collapsed them, and
+   the zero-byte result surfaced as `HTTP 400: Bad Content-Length`. Assets are
+   attached **flat by basename** (`libluciola_uniffi.dylib`, not
+   `v<tag>/macos/…`), the per-platform manifest lives beside its library, and the
+   merge step refuses an empty or partial result. When documenting a download,
+   run the command — `--pattern "$TAG/$PLATFORM/*"` matches nothing and leaves an
+   empty cache that looks like a successful download.
 
 Three rules the release path has already broken once — all repaired in-tree; keep them
 repaired:
