@@ -829,6 +829,36 @@ pub fn identity_fingerprint(public_key: Vec<u8>) -> String {
     luciola::trust::fingerprint(&public_key)
 }
 
+/// Failure to derive a static (identity-derived) WAN link secret.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum WanLinkFfiError {
+    /// The seed or the peer key is unusable (wrong length, not a curve point,
+    /// or a small-order point that yields an all-zero shared secret).
+    #[error("wan link: {detail}")]
+    BadInput {
+        /// Engine detail, safe to log: it names the shape, never the bytes.
+        detail: String,
+    },
+}
+
+/// Derive the static WAN rendezvous PSK shared with `peer_public_key`.
+///
+/// Any pair of devices that hold each other's Ed25519 public keys (i.e. that
+/// are paired) derives the same 32 bytes without exchanging anything, so a
+/// trusted peer can meet across networks without a fresh invite. The secret is
+/// key material: keep it in memory, never log it.
+#[uniffi::export]
+pub fn derive_wan_link_psk(
+    identity_seed: Vec<u8>,
+    peer_public_key: Vec<u8>,
+) -> Result<Vec<u8>, WanLinkFfiError> {
+    luciola::wan::link::derive_wan_link_psk(&identity_seed, &peer_public_key)
+        .map(|psk| psk.to_vec())
+        .map_err(|e| WanLinkFfiError::BadInput {
+            detail: e.to_string(),
+        })
+}
+
 /// 6-digit on-screen comparison pin for pairing.
 #[uniffi::export]
 pub fn identity_short_pin(public_key: Vec<u8>) -> String {

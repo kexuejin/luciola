@@ -38,6 +38,22 @@ primary one is cited.
 > - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
 >   Node, build `bindings/luciola-node` from source.
 
+## [Unreleased]
+
+### Added
+- `wan::link::derive_wan_link_psk` — the static (identity-derived) WAN link
+  secret. Two devices that already pin each other's Ed25519 public keys compute
+  the same 32 bytes with **nothing transmitted**: `a = clamp(SHA-512(seed)[0..32])`,
+  `s = X25519(a, peer_montgomery)`, then
+  `HKDF-SHA256(s, salt="firefly/wan-link/v1", info="wan-psk" || sorted fingerprints)`.
+  This makes "we trust each other" sufficient for a cross-network rendezvous;
+  the invite-minted random PSK stays supported as an explicit override.
+  Exported to hosts as `derive_wan_link_psk` / `WanLinkFfiError`; the derivation
+  vector is pinned in `crates/luciola/tests/fixtures/wan_link_psk.hex` so a
+  re-implementation in any shell cannot drift silently.
+- `curve25519-dalek` as a workspace dependency (Edwards → Montgomery conversion
+  for the peer's identity key).
+
 
 ## [0.15.0] - 2026-12-01
 

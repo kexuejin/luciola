@@ -720,6 +720,7 @@ name = "luciola"
 version = "0.15.0"
 dependencies = [
  "aes-gcm",
+ "curve25519-dalek",
  "ed25519-dalek",
  "futures-util",
  "hkdf",

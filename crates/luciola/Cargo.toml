@@ -24,6 +24,7 @@ serde_json.workspace = true
 sha2.workspace = true
 ed25519-dalek.workspace = true
 x25519-dalek.workspace = true
+curve25519-dalek.workspace = true
 hkdf.workspace = true
 aes-gcm.workspace = true
 percent-encoding.workspace = true
