@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 # so the cycle is publishable in exactly this direction. The previous order
 # made every fresh version release fail at `cargo publish -p luciola`, which
 # is why crates.io sat at 0.3.1 while the tree moved on.)
-for crate in luciola-ip luciola-proto luciola-net luciola-transfer luciola luciola-tunnel luciola-cli; do
+for crate in luciola-ip luciola-proto luciola-net luciola-transfer luciola luciola-tunnel luciola-signaling luciola-cli; do
   echo "==> publishing $crate"
   cargo publish -p "$crate" --allow-dirty
   # let the registry index propagate between dependent publishes
