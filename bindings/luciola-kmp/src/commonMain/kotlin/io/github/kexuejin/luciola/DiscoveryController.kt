@@ -39,13 +39,23 @@ class DiscoveryController(
     private var watchdogConsecutive = 0
     private var watchdogScheduled = false
     private var bindRetryAttempt = 0
+    private var epoch: Long = 0L
+
+    /** Monotonic session epoch incremented on start/stop/clear/restart for fencing async probes. */
+    fun currentEpoch(): Long = lock.withLock { epoch }
+
+    /** Returns true if [expectedEpoch] still matches the controller's active epoch. */
+    fun isEpochCurrent(expectedEpoch: Long): Boolean = lock.withLock { epoch == expectedEpoch }
 
     /** Begin discovery and supervision. Idempotent. */
     fun start() {
         val wasStarted = lock.withLock {
             val was = started
             started = true
-            if (!was) bindRetryAttempt = 0
+            if (!was) {
+                bindRetryAttempt = 0
+                epoch += 1L
+            }
             was
         }
         if (wasStarted) return
@@ -56,7 +66,11 @@ class DiscoveryController(
 
     /** Stop the engine and supervision. Peer table is kept for the host UI. */
     fun stop() {
-        lock.withLock { started = false }
+        lock.withLock {
+            started = false
+            restartPending = false
+            epoch += 1L
+        }
         engine.stop()
     }
 
@@ -81,18 +95,28 @@ class DiscoveryController(
      * only charge themselves for restarts that actually happened.
      */
     private fun scheduleRestartAfter(delayMs: Long, reason: String): Boolean {
-        val shouldSchedule = lock.withLock {
+        val scheduledEpoch = lock.withLock {
             if (restartPending || !started) {
-                false
+                -1L
             } else {
                 restartPending = true
-                true
+                epoch
             }
         }
-        if (!shouldSchedule) return false
+        if (scheduledEpoch < 0L) return false
         scheduler(delayMs) {
-            lock.withLock { restartPending = false }
-            engine.restart()
+            val shouldRun = lock.withLock {
+                if (started && epoch == scheduledEpoch) {
+                    restartPending = false
+                    epoch += 1L
+                    true
+                } else {
+                    false
+                }
+            }
+            if (shouldRun) {
+                engine.restart()
+            }
         }
         return true
     }
@@ -124,6 +148,7 @@ class DiscoveryController(
     }
 
     private fun onEventFromEngine(event: DiscoveryEventUi) {
+        if (!lock.withLock { started }) return
         when (event) {
             is DiscoveryEventUi.Found -> upsert(event.peer)
             is DiscoveryEventUi.Updated -> upsert(event.peer)

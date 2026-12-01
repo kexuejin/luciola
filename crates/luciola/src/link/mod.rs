@@ -151,6 +151,8 @@ pub async fn bind_dual_stack_listener(port: u16) -> std::io::Result<TcpListener>
     TcpListener::bind(("0.0.0.0", port)).await
 }
 
+/// Four-state observable link health evaluator.
+pub mod health;
 /// Concurrent multi-peer authenticated hub on one dual-stack port.
 pub mod hub;
 /// Authenticated encrypted channels (`SecureStream`).
