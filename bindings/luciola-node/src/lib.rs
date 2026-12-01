@@ -1806,6 +1806,11 @@ pub struct JsWanConfig {
     /// Start streaming over the relay immediately and migrate later.
     /// Defaults to `false`.
     pub progressive: Option<bool>,
+    /// Optional HTTP `CONNECT` proxy for the signalling connection.
+    ///
+    /// Omitted/`null` honours process environment (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`);
+    /// `""` disables proxying; `"http://..."` forces that proxy.
+    pub proxy: Option<String>,
 }
 
 impl JsWanConfig {
@@ -1850,9 +1855,7 @@ impl JsWanConfig {
             enable_hole_punching: self.enable_hole_punching.unwrap_or(true),
             tcp_port,
             progressive: self.progressive.unwrap_or(false),
-            // Explicit proxy configuration is Rust-core/CLI only. Node callers
-            // use the process environment (HTTPS_PROXY / NO_PROXY).
-            proxy: None,
+            proxy: self.proxy,
         })
     }
 }
@@ -1944,6 +1947,323 @@ pub async fn connect_wan(config: JsWanConfig) -> Result<WanChannel> {
     Ok(WanChannel {
         inner: std::sync::Mutex::new(Some(stream)),
     })
+}
+
+/// Maximum bytes sent per encrypted frame in [`WanDataStream::write`].
+const WAN_STREAM_CHUNK_BYTES: usize = 256 * 1024;
+
+struct WanStreamReadState {
+    recv: Option<luciola::link::secure::SecureRecvHalf>,
+    pending: std::collections::VecDeque<u8>,
+}
+
+/// Async full-duplex encrypted byte stream over an authenticated WAN session.
+///
+/// Can be used directly via `read()` / `write()` / `shutdown()` or wrapped into
+/// a standard Node.js `stream.Duplex` via `createWanDuplex(stream)`.
+#[napi]
+pub struct WanDataStream {
+    reader: std::sync::Arc<tokio::sync::Mutex<WanStreamReadState>>,
+    writer: std::sync::Arc<tokio::sync::Mutex<Option<luciola::link::secure::SecureSendHalf>>>,
+    channel_type: String,
+    remote_addr: Option<String>,
+    peer_fingerprint: String,
+}
+
+#[napi]
+impl WanDataStream {
+    /// Read up to `max_bytes` (default 256 KiB) from the stream.
+    ///
+    /// Returns `null` on clean EOF.
+    #[napi]
+    pub async fn read(&self, max_bytes: Option<u32>) -> Result<Option<Buffer>> {
+        let limit = max_bytes
+            .map(|n| (n as usize).max(1))
+            .unwrap_or(WAN_STREAM_CHUNK_BYTES);
+        let mut state = self.reader.lock().await;
+        if !state.pending.is_empty() {
+            let take = limit.min(state.pending.len());
+            let chunk: Vec<u8> = state.pending.drain(..take).collect();
+            return Ok(Some(Buffer::from(chunk)));
+        }
+        let mut frame = Vec::new();
+        loop {
+            frame.clear();
+            let Some(recv) = state.recv.as_mut() else {
+                return Ok(None);
+            };
+            match recv.recv(&mut frame).await {
+                Ok(()) => {
+                    if frame.is_empty() {
+                        // Skip zero-length encrypted frames so Node stream.Duplex
+                        // consumers never stall on push(Buffer.alloc(0)).
+                        continue;
+                    }
+                    if frame.len() <= limit {
+                        return Ok(Some(Buffer::from(frame)));
+                    } else {
+                        let tail = frame.split_off(limit);
+                        state.pending.extend(tail);
+                        return Ok(Some(Buffer::from(frame)));
+                    }
+                }
+                Err(luciola::link::secure::LinkError::Io(ref io_err))
+                    if io_err.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    state.recv = None;
+                    return Ok(None);
+                }
+                Err(err) => {
+                    state.recv = None;
+                    return Err(Error::from_reason(err.to_string()));
+                }
+            }
+        }
+    }
+
+    /// Write raw bytes to the peer, splitting large buffers into 256 KiB frames.
+    #[napi]
+    pub async fn write(&self, data: Buffer) -> Result<()> {
+        let bytes = data.as_ref();
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let mut guard = self.writer.lock().await;
+        let Some(send) = guard.as_mut() else {
+            return Err(Error::from_reason("WAN data stream is already shut down"));
+        };
+        for chunk in bytes.chunks(WAN_STREAM_CHUNK_BYTES) {
+            send.send(chunk)
+                .await
+                .map_err(|err| Error::from_reason(err.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// Gracefully half-close the write side and release the writer handle. Idempotent.
+    #[napi]
+    pub async fn shutdown(&self) -> Result<()> {
+        let send = self.writer.lock().await.take();
+        if let Some(mut send) = send {
+            send.shutdown()
+                .await
+                .map_err(|err| Error::from_reason(err.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// The data plane this stream negotiated (`hole_punched_direct`, `relay_forwarded`, etc.).
+    #[napi]
+    pub fn channel_type(&self) -> String {
+        self.channel_type.clone()
+    }
+
+    /// Peer socket endpoint, when exposed by the underlying transport.
+    #[napi]
+    pub fn remote_addr(&self) -> Option<String> {
+        self.remote_addr.clone()
+    }
+
+    /// Authenticated peer Ed25519 fingerprint (`sha256:<hex>`).
+    #[napi]
+    pub fn peer_fingerprint(&self) -> String {
+        self.peer_fingerprint.clone()
+    }
+}
+
+/// Establish a full-duplex encrypted WAN byte stream.
+///
+/// When `config.room` is empty, the room id is derived automatically from
+/// `(myPublicKey, peerPublicKey, psk, epoch)` (using the current epoch when
+/// `epoch === 0`), matching UniFFI's `connectWanStream`.
+#[napi]
+pub async fn connect_wan_stream(mut config: JsWanConfig) -> Result<WanDataStream> {
+    if config.room.is_empty() {
+        let my = require_key(&config.my_public_key, "myPublicKey")?;
+        let peer = require_key(&config.peer_public_key, "peerPublicKey")?;
+        if config.psk.is_empty() {
+            return Err(Error::from_reason("psk must not be empty"));
+        }
+        let eff_epoch = if config.epoch == 0 {
+            luciola::wan::current_epoch()
+        } else {
+            u64::from(config.epoch)
+        };
+        let derived = luciola::pairing::derive_rendezvous_room_id_flexible(
+            &my,
+            &peer,
+            Some(&config.psk[..]),
+            Some(eff_epoch),
+        );
+        if derived.is_empty() {
+            return Err(Error::from_reason("room derivation failed; check the PSK"));
+        }
+        config.room = derived;
+    }
+
+    let core = config.into_core()?;
+    let stream = luciola::wan::connect_wan(core)
+        .await
+        .map_err(|err| Error::from_reason(err.to_string()))?;
+    let channel_type = stream.channel_type().as_str().to_string();
+    let remote_addr = stream.remote_addr().map(|a| a.to_string());
+    let (recv, send) = stream.into_split();
+    let peer_fingerprint = recv.peer_fingerprint();
+
+    Ok(WanDataStream {
+        reader: std::sync::Arc::new(tokio::sync::Mutex::new(WanStreamReadState {
+            recv: Some(recv),
+            pending: std::collections::VecDeque::new(),
+        })),
+        writer: std::sync::Arc::new(tokio::sync::Mutex::new(Some(send))),
+        channel_type,
+        remote_addr,
+        peer_fingerprint,
+    })
+}
+
+/// Verification result returned by [`ConfirmationCodeChallenge::verify`].
+#[napi(object)]
+pub struct JsConfirmationCodeResult {
+    /// One of `"accepted"`, `"mismatch"`, `"expired"`, or `"locked_or_consumed"`.
+    pub status: String,
+    /// Remaining attempts when `status === "mismatch"`.
+    pub remaining_attempts: Option<u32>,
+}
+
+/// Six-character confirmation code challenge with TTL and retry limit.
+#[napi]
+pub struct ConfirmationCodeChallenge {
+    inner: std::sync::Mutex<luciola::pairing::ConfirmationCodeChallenge>,
+}
+
+#[napi]
+impl ConfirmationCodeChallenge {
+    /// Generate a fresh random 6-character confirmation code (120 s TTL, 3 max attempts).
+    #[napi(factory)]
+    pub fn generate() -> Self {
+        Self {
+            inner: std::sync::Mutex::new(luciola::pairing::ConfirmationCodeChallenge::generate()),
+        }
+    }
+
+    /// Construct a challenge with explicit code, TTL (ms), and retry budget.
+    #[napi(factory)]
+    pub fn with_code(code: String, ttl_ms: u32, max_attempts: u32) -> Self {
+        Self {
+            inner: std::sync::Mutex::new(luciola::pairing::ConfirmationCodeChallenge::with_code(
+                code,
+                std::time::Instant::now(),
+                std::time::Duration::from_millis(u64::from(ttl_ms)),
+                max_attempts,
+            )),
+        }
+    }
+
+    /// Human-readable code formatted with a middle space (e.g. `"A7K 9P2"`).
+    #[napi]
+    pub fn display_code(&self) -> String {
+        self.inner
+            .lock()
+            .map(|c| c.display_code())
+            .unwrap_or_default()
+    }
+
+    /// Verify a candidate code in constant time.
+    #[napi]
+    pub fn verify(&self, candidate: String) -> JsConfirmationCodeResult {
+        let Ok(mut guard) = self.inner.lock() else {
+            return JsConfirmationCodeResult {
+                status: "locked_or_consumed".into(),
+                remaining_attempts: None,
+            };
+        };
+        match guard.verify(&candidate) {
+            luciola::pairing::ConfirmationResult::Accepted => JsConfirmationCodeResult {
+                status: "accepted".into(),
+                remaining_attempts: None,
+            },
+            luciola::pairing::ConfirmationResult::Mismatch { remaining_attempts } => {
+                JsConfirmationCodeResult {
+                    status: "mismatch".into(),
+                    remaining_attempts: Some(remaining_attempts),
+                }
+            }
+            luciola::pairing::ConfirmationResult::Expired => JsConfirmationCodeResult {
+                status: "expired".into(),
+                remaining_attempts: None,
+            },
+            luciola::pairing::ConfirmationResult::LockedOrConsumed => JsConfirmationCodeResult {
+                status: "locked_or_consumed".into(),
+                remaining_attempts: None,
+            },
+        }
+    }
+}
+
+/// Bounded sliding-window FIFO replay guard for stateless control/pairing frames.
+#[napi]
+pub struct ReplayGuard {
+    inner: std::sync::Mutex<luciola::replay::ReplayGuard>,
+}
+
+#[napi]
+impl ReplayGuard {
+    /// Create a guard with defaults (±5 min window, 16,384 max entries).
+    #[napi(constructor)]
+    pub fn new(window_ms: Option<u32>, max_entries: Option<u32>) -> Self {
+        let inner = match (window_ms, max_entries) {
+            (None, None) => luciola::replay::ReplayGuard::new(),
+            (w, m) => luciola::replay::ReplayGuard::with_options(
+                std::time::Duration::from_millis(u64::from(w.unwrap_or(5 * 60 * 1000))),
+                m.unwrap_or(luciola::replay::DEFAULT_REPLAY_MAX_ENTRIES as u32) as usize,
+            ),
+        };
+        Self {
+            inner: std::sync::Mutex::new(inner),
+        }
+    }
+
+    /// Validate `(peerId, reqId, tsMs)` against the current wall clock.
+    ///
+    /// Returns the accepted timestamp (ms) or throws `"invalid_id"`, `"clock_skew"`, or `"replayed"`.
+    #[napi]
+    pub fn check(&self, peer_id: String, req_id: String, ts_ms: i64) -> Result<i64> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| Error::from_reason("replay guard lock poisoned"))?;
+        guard
+            .check(&peer_id, &req_id, ts_ms)
+            .map_err(replay_reject_to_napi)
+    }
+
+    /// Deterministic validation at an explicit `nowMs` (Unix milliseconds).
+    #[napi]
+    pub fn check_at(
+        &self,
+        peer_id: String,
+        req_id: String,
+        ts_ms: i64,
+        now_ms: i64,
+    ) -> Result<i64> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| Error::from_reason("replay guard lock poisoned"))?;
+        guard
+            .check_at(&peer_id, &req_id, ts_ms, now_ms)
+            .map_err(replay_reject_to_napi)
+    }
+}
+
+fn replay_reject_to_napi(reject: luciola::replay::ReplayReject) -> Error {
+    let reason = match reject {
+        luciola::replay::ReplayReject::InvalidId => "invalid_id",
+        luciola::replay::ReplayReject::ClockSkew => "clock_skew",
+        luciola::replay::ReplayReject::Replayed => "replayed",
+    };
+    Error::from_reason(reason)
 }
 
 /// The current 10-minute rendezvous epoch (`unix_seconds / 600`).

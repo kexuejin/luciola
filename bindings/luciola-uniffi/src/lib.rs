@@ -2200,6 +2200,12 @@ pub struct WanConfig {
     pub tcp_port: u16,
     /// Start streaming over the relay immediately and migrate to direct later.
     pub progressive: bool,
+    /// Optional HTTP `CONNECT` proxy for the signalling connection.
+    ///
+    /// `None` honours process environment (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`);
+    /// `Some("")` disables proxying; `Some("http://...")` forces that proxy.
+    #[uniffi(default = None)]
+    pub proxy: Option<String>,
 }
 
 impl WanConfig {
@@ -2245,9 +2251,7 @@ impl WanConfig {
             enable_hole_punching: self.enable_hole_punching,
             tcp_port: self.tcp_port,
             progressive: self.progressive,
-            // Explicit proxy configuration is Rust-core/CLI only. Binding
-            // callers use the process environment (HTTPS_PROXY / NO_PROXY).
-            proxy: None,
+            proxy: self.proxy,
         })
     }
 }
@@ -3411,6 +3415,163 @@ impl Drop for SecureHub {
     }
 }
 
+// =========================================================================
+// 0.14+ Security & Pairing Primitives (ConfirmationCodeChallenge, ReplayGuard)
+// =========================================================================
+
+/// Outcome of verifying a 6-character pairing confirmation code.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmationCodeStatus {
+    /// Code matched (challenge is now consumed).
+    Accepted,
+    /// Code did not match; `remaining_attempts` tries remain before lockout.
+    Mismatch {
+        /// Remaining verification attempts before lockout.
+        remaining_attempts: u32,
+    },
+    /// Challenge TTL elapsed.
+    Expired,
+    /// Challenge was already accepted or locked out after max attempts.
+    LockedOrConsumed,
+}
+
+/// Six-character confirmation code challenge with TTL and retry limit.
+#[derive(uniffi::Object)]
+pub struct ConfirmationCodeChallenge {
+    inner: Mutex<luciola::pairing::ConfirmationCodeChallenge>,
+}
+
+#[uniffi::export]
+impl ConfirmationCodeChallenge {
+    /// Generate a fresh random 6-character confirmation code (120 s TTL, 3 max attempts).
+    #[uniffi::constructor]
+    pub fn generate() -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(luciola::pairing::ConfirmationCodeChallenge::generate()),
+        })
+    }
+
+    /// Construct a challenge with explicit code, TTL in milliseconds, and retry budget.
+    #[uniffi::constructor]
+    pub fn with_code(code: String, ttl_ms: u64, max_attempts: u32) -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(luciola::pairing::ConfirmationCodeChallenge::with_code(
+                code,
+                std::time::Instant::now(),
+                Duration::from_millis(ttl_ms),
+                max_attempts,
+            )),
+        })
+    }
+
+    /// Human-readable code formatted with a middle space (e.g. `"A7K 9P2"`).
+    pub fn display_code(&self) -> String {
+        self.inner
+            .lock()
+            .map(|c| c.display_code())
+            .unwrap_or_default()
+    }
+
+    /// Verify a candidate code in constant time.
+    pub fn verify(&self, candidate: String) -> ConfirmationCodeStatus {
+        let Ok(mut guard) = self.inner.lock() else {
+            return ConfirmationCodeStatus::LockedOrConsumed;
+        };
+        match guard.verify(&candidate) {
+            luciola::pairing::ConfirmationResult::Accepted => ConfirmationCodeStatus::Accepted,
+            luciola::pairing::ConfirmationResult::Mismatch { remaining_attempts } => {
+                ConfirmationCodeStatus::Mismatch { remaining_attempts }
+            }
+            luciola::pairing::ConfirmationResult::Expired => ConfirmationCodeStatus::Expired,
+            luciola::pairing::ConfirmationResult::LockedOrConsumed => {
+                ConfirmationCodeStatus::LockedOrConsumed
+            }
+        }
+    }
+}
+
+/// Reason a stateless control or pairing frame was rejected by [`ReplayGuard`].
+#[derive(Debug, thiserror::Error, uniffi::Error, PartialEq, Eq)]
+pub enum ReplayGuardError {
+    /// Request identifier length is outside `[8, 128]` characters.
+    #[error("invalid request id length")]
+    InvalidId,
+    /// Timestamp is zero/negative or outside the allowed clock-skew window.
+    #[error("timestamp outside allowed clock-skew window")]
+    ClockSkew,
+    /// `(peer_id, req_id)` was already seen within the active TTL window.
+    #[error("replayed request id")]
+    Replayed,
+    /// Internal mutex was poisoned.
+    #[error("replay guard lock poisoned")]
+    Internal,
+}
+
+impl From<luciola::replay::ReplayReject> for ReplayGuardError {
+    fn from(reject: luciola::replay::ReplayReject) -> Self {
+        match reject {
+            luciola::replay::ReplayReject::InvalidId => Self::InvalidId,
+            luciola::replay::ReplayReject::ClockSkew => Self::ClockSkew,
+            luciola::replay::ReplayReject::Replayed => Self::Replayed,
+        }
+    }
+}
+
+/// Bounded sliding-window FIFO replay guard for stateless control and pairing frames.
+#[derive(uniffi::Object)]
+pub struct ReplayGuard {
+    inner: Mutex<luciola::replay::ReplayGuard>,
+}
+
+#[uniffi::export]
+impl ReplayGuard {
+    /// Create a guard with defaults (±5 min window, 16,384 max entries).
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(luciola::replay::ReplayGuard::new()),
+        })
+    }
+
+    /// Create a guard with explicit clock-skew window (ms) and max entry cap.
+    #[uniffi::constructor]
+    pub fn with_options(window_ms: u64, max_entries: u32) -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(luciola::replay::ReplayGuard::with_options(
+                Duration::from_millis(window_ms),
+                max_entries as usize,
+            )),
+        })
+    }
+
+    /// Validate `(peer_id, req_id, ts_ms)` against the current wall clock.
+    pub fn check(
+        &self,
+        peer_id: String,
+        req_id: String,
+        ts_ms: i64,
+    ) -> Result<i64, ReplayGuardError> {
+        let mut guard = self.inner.lock().map_err(|_| ReplayGuardError::Internal)?;
+        guard
+            .check(&peer_id, &req_id, ts_ms)
+            .map_err(ReplayGuardError::from)
+    }
+
+    /// Deterministic validation at an explicit `now_ms` (Unix milliseconds).
+    pub fn check_at(
+        &self,
+        peer_id: String,
+        req_id: String,
+        ts_ms: i64,
+        now_ms: i64,
+    ) -> Result<i64, ReplayGuardError> {
+        let mut guard = self.inner.lock().map_err(|_| ReplayGuardError::Internal)?;
+        guard
+            .check_at(&peer_id, &req_id, ts_ms, now_ms)
+            .map_err(ReplayGuardError::from)
+    }
+}
+
 #[cfg(test)]
 mod wan_ffi_tests {
     use super::*;
@@ -3435,7 +3596,51 @@ mod wan_ffi_tests {
             enable_hole_punching: true,
             tcp_port: 0,
             progressive: false,
+            proxy: None,
         }
+    }
+
+    #[test]
+    fn confirmation_code_and_replay_guard_ffi_wrappers_behave_deterministically() {
+        let challenge = ConfirmationCodeChallenge::with_code("A7K9P2".into(), 60_000, 2);
+        assert_eq!(challenge.display_code(), "A7K 9P2");
+        assert_eq!(
+            challenge.verify("000000".into()),
+            ConfirmationCodeStatus::Mismatch {
+                remaining_attempts: 1
+            }
+        );
+        assert_eq!(
+            challenge.verify("a7k-9p2".into()),
+            ConfirmationCodeStatus::Accepted
+        );
+        assert_eq!(
+            challenge.verify("A7K 9P2".into()),
+            ConfirmationCodeStatus::LockedOrConsumed
+        );
+
+        let guard = ReplayGuard::with_options(60_000, 128);
+        assert_eq!(
+            guard.check_at("peer-a".into(), "req-12345678".into(), 1_000_000, 1_000_000),
+            Ok(1_000_000)
+        );
+        assert_eq!(
+            guard.check_at("peer-a".into(), "req-12345678".into(), 1_000_000, 1_000_000),
+            Err(ReplayGuardError::Replayed)
+        );
+        assert_eq!(
+            guard.check_at("peer-a".into(), "short".into(), 1_000_000, 1_000_000),
+            Err(ReplayGuardError::InvalidId)
+        );
+        assert_eq!(
+            guard.check_at("peer-a".into(), "req-99999999".into(), 1_000_000, 2_000_000),
+            Err(ReplayGuardError::ClockSkew)
+        );
+
+        let mut cfg = config();
+        cfg.proxy = Some("http://127.0.0.1:7890".into());
+        let core = cfg.into_core().unwrap();
+        assert_eq!(core.proxy.as_deref(), Some("http://127.0.0.1:7890"));
     }
 
     #[test]

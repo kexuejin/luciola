@@ -226,6 +226,19 @@ typedef struct UniffiVTableCallbackInterfaceTransferListener {
     UniffiCallbackInterfaceFree uniffiFree;
 } UniffiVTableCallbackInterfaceTransferListener;
 
+void * uniffi_luciola_uniffi_fn_clone_confirmationcodechallenge(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_free_confirmationcodechallenge(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void * uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_generate(UniffiRustCallStatus *_Nonnull out_status
+    
+);
+void * uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_with_code(RustBuffer code, int64_t ttlMs, int32_t maxAttempts, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_display_code(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_verify(void * ptr, RustBuffer candidate, UniffiRustCallStatus *_Nonnull out_status
+);
 void * uniffi_luciola_uniffi_fn_clone_discoverysession(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
 void uniffi_luciola_uniffi_fn_free_discoverysession(void * ptr, UniffiRustCallStatus *_Nonnull out_status
@@ -247,6 +260,19 @@ void uniffi_luciola_uniffi_fn_method_discoverysession_set_product_filter(void * 
 void uniffi_luciola_uniffi_fn_method_discoverysession_start(void * ptr, int64_t listener, UniffiRustCallStatus *_Nonnull out_status
 );
 void uniffi_luciola_uniffi_fn_method_discoverysession_stop(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void * uniffi_luciola_uniffi_fn_clone_replayguard(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_free_replayguard(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void * uniffi_luciola_uniffi_fn_constructor_replayguard_new(UniffiRustCallStatus *_Nonnull out_status
+    
+);
+void * uniffi_luciola_uniffi_fn_constructor_replayguard_with_options(int64_t windowMs, int32_t maxEntries, UniffiRustCallStatus *_Nonnull out_status
+);
+int64_t uniffi_luciola_uniffi_fn_method_replayguard_check(void * ptr, RustBuffer peerId, RustBuffer reqId, int64_t tsMs, UniffiRustCallStatus *_Nonnull out_status
+);
+int64_t uniffi_luciola_uniffi_fn_method_replayguard_check_at(void * ptr, RustBuffer peerId, RustBuffer reqId, int64_t tsMs, int64_t nowMs, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_luciola_uniffi_fn_clone_securehub(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
@@ -755,6 +781,12 @@ int16_t uniffi_luciola_uniffi_checksum_func_wan_current_epoch(void
 int16_t uniffi_luciola_uniffi_checksum_func_wan_derive_room_id(void
     
 );
+int16_t uniffi_luciola_uniffi_checksum_method_confirmationcodechallenge_display_code(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_confirmationcodechallenge_verify(void
+    
+);
 int16_t uniffi_luciola_uniffi_checksum_method_discoverysession_is_bound(void
     
 );
@@ -777,6 +809,12 @@ int16_t uniffi_luciola_uniffi_checksum_method_discoverysession_start(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_method_discoverysession_stop(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_replayguard_check(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_replayguard_check_at(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_method_securehub_add_allowed_peer(void
@@ -962,7 +1000,19 @@ int16_t uniffi_luciola_uniffi_checksum_method_wantunnelsession_stop_local_forwar
 int16_t uniffi_luciola_uniffi_checksum_method_wantunnelsession_stop_udp_forward(void
     
 );
+int16_t uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_generate(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_with_code(void
+    
+);
 int16_t uniffi_luciola_uniffi_checksum_constructor_discoverysession_new(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_constructor_replayguard_new(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_constructor_replayguard_with_options(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_constructor_securehub_start(void

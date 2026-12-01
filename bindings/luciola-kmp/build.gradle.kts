@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "io.github.kexuejin"
-version = "0.14.0"
+version = "0.15.0"
 
 repositories {
     // Official registries are always authoritative and always resolved first:
@@ -245,6 +245,21 @@ publishing {
                 credentials {
                     username = project.property("centralUser") as String
                     password = project.property("centralToken") as String
+                }
+            }
+        }
+        // GitHub Packages mirror (public fallback while Maven Central quota is
+        // exhausted). Supply credentials via -PgithubPackagesUser /
+        // -PgithubPackagesToken or GITHUB_ACTOR / GITHUB_TOKEN env vars.
+        val ghUser = (findProperty("githubPackagesUser") as String?) ?: System.getenv("GITHUB_ACTOR")
+        val ghToken = (findProperty("githubPackagesToken") as String?) ?: System.getenv("GITHUB_TOKEN")
+        if (!ghUser.isNullOrBlank() && !ghToken.isNullOrBlank()) {
+            maven {
+                name = "GitHubPackages"
+                url = uri("https://maven.pkg.github.com/kexuejin/luciola")
+                credentials {
+                    username = ghUser
+                    password = ghToken
                 }
             }
         }

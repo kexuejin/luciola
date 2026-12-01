@@ -96,4 +96,57 @@ function loadNative() {
   throw new Error('Failed to load @luciola/core native binary from candidate paths.');
 }
 
-module.exports = loadNative();
+const { Duplex } = require('node:stream');
+
+/**
+ * Wrap a native `WanDataStream` into a standard Node.js `stream.Duplex`.
+ *
+ * @param {import('./index').WanDataStream} wanStream
+ * @param {import('node:stream').DuplexOptions} [options]
+ * @returns {import('node:stream').Duplex}
+ */
+function createWanDuplex(wanStream, options = {}) {
+  let reading = false;
+  const duplex = new Duplex({
+    allowHalfOpen: true,
+    ...options,
+    read(size) {
+      if (reading) return;
+      reading = true;
+      wanStream
+        .read(size > 0 ? size : undefined)
+        .then((chunk) => {
+          reading = false;
+          duplex.push(chunk);
+        })
+        .catch((err) => {
+          reading = false;
+          duplex.destroy(err);
+        });
+    },
+    write(chunk, encoding, callback) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding);
+      wanStream.write(buf).then(
+        () => callback(),
+        (err) => callback(err),
+      );
+    },
+    final(callback) {
+      wanStream.shutdown().then(
+        () => callback(),
+        (err) => callback(err),
+      );
+    },
+    destroy(err, callback) {
+      wanStream.shutdown().then(
+        () => callback(err),
+        () => callback(err),
+      );
+    },
+  });
+  duplex.wanStream = wanStream;
+  return duplex;
+}
+
+const native = loadNative();
+module.exports = Object.assign({}, native, { createWanDuplex });

@@ -8,13 +8,14 @@ members = [
     "crates/luciola-transfer",
     "crates/luciola-cli",
     "crates/luciola-tunnel",
+    "crates/luciola-signaling",
     "bindings/luciola-node",
     "bindings/luciola-uniffi",
 ]
 
 [workspace.package]
 rust-version = "1.88"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
 authors = ["Luciola Contributors"]
 license = "MIT OR Apache-2.0"

@@ -490,6 +490,8 @@ export interface JsWanConfig {
   enableHolePunching?: boolean | null;
   tcpPort?: number | null;
   progressive?: boolean | null;
+  /** Optional HTTP CONNECT proxy (`""` disables env proxy; `"http://..."` forces one). */
+  proxy?: string | null;
 }
 
 /**
@@ -691,3 +693,53 @@ export interface JsLogEvent {
 export function setLogSink(
   callback: ((event: JsLogEvent) => void) | null,
 ): void;
+
+/** Async full-duplex encrypted byte stream over an authenticated WAN session. */
+export class WanDataStream {
+  /** Read up to `maxBytes` (default 256 KiB). Returns `null` on clean EOF. */
+  read(maxBytes?: number | null): Promise<Buffer | null>;
+  /** Write raw bytes to the peer (automatically split into 256 KiB encrypted frames). */
+  write(data: Buffer): Promise<void>;
+  /** Gracefully half-close the write side. Idempotent. */
+  shutdown(): Promise<void>;
+  channelType(): string;
+  remoteAddr(): string | null;
+  peerFingerprint(): string;
+}
+
+/**
+ * Establish a full-duplex encrypted WAN byte stream.
+ * When `config.room` is empty, the room id is derived automatically from the PSK and keys.
+ */
+export function connectWanStream(config: JsWanConfig): Promise<WanDataStream>;
+
+/** Wrap a `WanDataStream` into a standard Node.js `stream.Duplex`. */
+export function createWanDuplex(
+  stream: WanDataStream,
+  options?: import('node:stream').DuplexOptions,
+): import('node:stream').Duplex & { wanStream: WanDataStream };
+
+/** Verification outcome from `ConfirmationCodeChallenge.verify()`. */
+export interface JsConfirmationCodeResult {
+  status: 'accepted' | 'mismatch' | 'expired' | 'locked_or_consumed';
+  remainingAttempts?: number | null;
+}
+
+/** Six-character confirmation code challenge with TTL and retry limit. */
+export class ConfirmationCodeChallenge {
+  static generate(): ConfirmationCodeChallenge;
+  static withCode(
+    code: string,
+    ttlMs: number,
+    maxAttempts: number,
+  ): ConfirmationCodeChallenge;
+  displayCode(): string;
+  verify(candidate: string): JsConfirmationCodeResult;
+}
+
+/** Bounded sliding-window FIFO replay guard for stateless control/pairing frames. */
+export class ReplayGuard {
+  constructor(windowMs?: number | null, maxEntries?: number | null);
+  check(peerId: string, reqId: string, tsMs: number): number;
+  checkAt(peerId: string, reqId: string, tsMs: number, nowMs: number): number;
+}

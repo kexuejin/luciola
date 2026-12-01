@@ -1788,6 +1788,26 @@ internal val UniffiVTableCallbackInterfaceTransferListenerUniffiByValue.`uniffiF
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 internal object UniffiLib {
     init {
             uniffiCallbackInterfaceHubEventListener.register(this)
@@ -1801,6 +1821,52 @@ internal object UniffiLib {
         UniffiCleaner.create()
     }
 
+    fun uniffi_luciola_uniffi_fn_clone_confirmationcodechallenge(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer? = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_clone_confirmationcodechallenge(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_free_confirmationcodechallenge(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Unit = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_free_confirmationcodechallenge(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_generate(
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer? = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_generate(
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_with_code(
+        `code`: RustBufferByValue,
+        `ttlMs`: Long,
+        `maxAttempts`: Int,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer? = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_with_code(
+        `code`,
+        `ttlMs`,
+        `maxAttempts`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_display_code(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_display_code(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_verify(
+        `ptr`: Pointer?,
+        `candidate`: RustBufferByValue,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_verify(
+        `ptr`,
+        `candidate`,
+        uniffiCallStatus,
+    )
     fun uniffi_luciola_uniffi_fn_clone_discoverysession(
         `ptr`: Pointer?,
         uniffiCallStatus: UniffiRustCallStatus,
@@ -1896,6 +1962,62 @@ internal object UniffiLib {
         uniffiCallStatus: UniffiRustCallStatus,
     ): Unit = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_discoverysession_stop(
         `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_clone_replayguard(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer? = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_clone_replayguard(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_free_replayguard(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Unit = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_free_replayguard(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_constructor_replayguard_new(
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer? = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_constructor_replayguard_new(
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_constructor_replayguard_with_options(
+        `windowMs`: Long,
+        `maxEntries`: Int,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer? = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_constructor_replayguard_with_options(
+        `windowMs`,
+        `maxEntries`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_replayguard_check(
+        `ptr`: Pointer?,
+        `peerId`: RustBufferByValue,
+        `reqId`: RustBufferByValue,
+        `tsMs`: Long,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Long = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_replayguard_check(
+        `ptr`,
+        `peerId`,
+        `reqId`,
+        `tsMs`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_replayguard_check_at(
+        `ptr`: Pointer?,
+        `peerId`: RustBufferByValue,
+        `reqId`: RustBufferByValue,
+        `tsMs`: Long,
+        `nowMs`: Long,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Long = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_replayguard_check_at(
+        `ptr`,
+        `peerId`,
+        `reqId`,
+        `tsMs`,
+        `nowMs`,
         uniffiCallStatus,
     )
     fun uniffi_luciola_uniffi_fn_clone_securehub(
@@ -3515,6 +3637,12 @@ internal object UniffiLib {
     fun uniffi_luciola_uniffi_checksum_func_wan_derive_room_id(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_func_wan_derive_room_id(
     )
+    fun uniffi_luciola_uniffi_checksum_method_confirmationcodechallenge_display_code(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_confirmationcodechallenge_display_code(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_confirmationcodechallenge_verify(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_confirmationcodechallenge_verify(
+    )
     fun uniffi_luciola_uniffi_checksum_method_discoverysession_is_bound(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_discoverysession_is_bound(
     )
@@ -3538,6 +3666,12 @@ internal object UniffiLib {
     )
     fun uniffi_luciola_uniffi_checksum_method_discoverysession_stop(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_discoverysession_stop(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_replayguard_check(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_replayguard_check(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_replayguard_check_at(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_replayguard_check_at(
     )
     fun uniffi_luciola_uniffi_checksum_method_securehub_add_allowed_peer(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_securehub_add_allowed_peer(
@@ -3722,8 +3856,20 @@ internal object UniffiLib {
     fun uniffi_luciola_uniffi_checksum_method_wantunnelsession_stop_udp_forward(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_wantunnelsession_stop_udp_forward(
     )
+    fun uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_generate(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_generate(
+    )
+    fun uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_with_code(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_with_code(
+    )
     fun uniffi_luciola_uniffi_checksum_constructor_discoverysession_new(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_constructor_discoverysession_new(
+    )
+    fun uniffi_luciola_uniffi_checksum_constructor_replayguard_new(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_constructor_replayguard_new(
+    )
+    fun uniffi_luciola_uniffi_checksum_constructor_replayguard_with_options(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_constructor_replayguard_with_options(
     )
     fun uniffi_luciola_uniffi_checksum_constructor_securehub_start(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_constructor_securehub_start(
@@ -3930,6 +4076,27 @@ public object FfiConverterULong: FfiConverter<ULong, Long> {
 }
 
 
+public object FfiConverterLong: FfiConverter<Long, Long> {
+    override fun lift(value: Long): Long {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Long {
+        return buf.getLong()
+    }
+
+    override fun lower(value: Long): Long {
+        return value
+    }
+
+    override fun allocationSize(value: Long): ULong = 8UL
+
+    override fun write(value: Long, buf: ByteBuffer) {
+        buf.putLong(value)
+    }
+}
+
+
 public object FfiConverterDouble: FfiConverter<Double, Double> {
     override fun lift(value: Double): Double {
         return value
@@ -4033,6 +4200,195 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
     override fun write(value: ByteArray, buf: ByteBuffer) {
         buf.putInt(value.size)
         buf.put(value)
+    }
+}
+
+
+
+/**
+ * Six-character confirmation code challenge with TTL and retry limit.
+ */
+public actual open class ConfirmationCodeChallenge: Disposable, ConfirmationCodeChallengeInterface {
+
+    public constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    public actual constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(null))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed: kotlinx.atomicfu.AtomicBoolean = kotlinx.atomicfu.atomic(false)
+    private val callCounter: kotlinx.atomicfu.AtomicLong = kotlinx.atomicfu.atomic(1L)
+
+    private val lock = kotlinx.atomicfu.locks.ReentrantLock()
+
+    private fun <T> synchronized(block: () -> T): T {
+        lock.lock()
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    actual override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    actual override fun close() {
+        synchronized { this.destroy() }
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.value
+            if (c == 0L) {
+                throw IllegalStateException("${this::class::simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this::class::simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiPointerDestroyer(private val pointer: Pointer?) : Disposable {
+        override fun destroy() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.uniffi_luciola_uniffi_fn_free_confirmationcodechallenge(ptr, status)
+                }
+            }
+        }
+    }
+
+    public fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall { status ->
+            UniffiLib.uniffi_luciola_uniffi_fn_clone_confirmationcodechallenge(pointer!!, status)
+        }!!
+    }
+
+    
+    /**
+     * Human-readable code formatted with a middle space (e.g. `"A7K 9P2"`).
+     */
+    public actual override fun `displayCode`(): kotlin.String {
+        return FfiConverterString.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_display_code(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Verify a candidate code in constant time.
+     */
+    public actual override fun `verify`(`candidate`: kotlin.String): ConfirmationCodeStatus {
+        return FfiConverterTypeConfirmationCodeStatus.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_verify(
+                    it,
+                    FfiConverterString.lower(`candidate`),
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+
+    
+    public actual companion object {
+        
+        /**
+         * Generate a fresh random 6-character confirmation code (120 s TTL, 3 max attempts).
+         */
+        public actual fun `generate`(): ConfirmationCodeChallenge {
+            return FfiConverterTypeConfirmationCodeChallenge.lift(uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_generate(
+                    uniffiRustCallStatus,
+                )
+            }!!)
+        }
+
+        
+        /**
+         * Construct a challenge with explicit code, TTL in milliseconds, and retry budget.
+         */
+        public actual fun `withCode`(`code`: kotlin.String, `ttlMs`: kotlin.ULong, `maxAttempts`: kotlin.UInt): ConfirmationCodeChallenge {
+            return FfiConverterTypeConfirmationCodeChallenge.lift(uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_with_code(
+                    FfiConverterString.lower(`code`),
+                    FfiConverterULong.lower(`ttlMs`),
+                    FfiConverterUInt.lower(`maxAttempts`),
+                    uniffiRustCallStatus,
+                )
+            }!!)
+        }
+
+        
+    }
+    
+}
+
+
+
+
+
+public object FfiConverterTypeConfirmationCodeChallenge: FfiConverter<ConfirmationCodeChallenge, Pointer> {
+
+    override fun lower(value: ConfirmationCodeChallenge): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): ConfirmationCodeChallenge {
+        return ConfirmationCodeChallenge(value)
+    }
+
+    override fun read(buf: ByteBuffer): ConfirmationCodeChallenge {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(buf.getLong().toPointer())
+    }
+
+    override fun allocationSize(value: ConfirmationCodeChallenge): ULong = 8UL
+
+    override fun write(value: ConfirmationCodeChallenge, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(lower(value).toLong())
     }
 }
 
@@ -4329,6 +4685,200 @@ public object FfiConverterTypeDiscoverySession: FfiConverter<DiscoverySession, P
     override fun allocationSize(value: DiscoverySession): ULong = 8UL
 
     override fun write(value: DiscoverySession, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(lower(value).toLong())
+    }
+}
+
+
+
+/**
+ * Bounded sliding-window FIFO replay guard for stateless control and pairing frames.
+ */
+public actual open class ReplayGuard: Disposable, ReplayGuardInterface {
+
+    public constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    public actual constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(null))
+    }
+    /**
+     * Create a guard with defaults (±5 min window, 16,384 max entries).
+     */
+    public actual constructor() : this(
+        uniffiRustCall { uniffiRustCallStatus ->
+            UniffiLib.uniffi_luciola_uniffi_fn_constructor_replayguard_new(
+                uniffiRustCallStatus,
+            )
+        }!!
+    )
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed: kotlinx.atomicfu.AtomicBoolean = kotlinx.atomicfu.atomic(false)
+    private val callCounter: kotlinx.atomicfu.AtomicLong = kotlinx.atomicfu.atomic(1L)
+
+    private val lock = kotlinx.atomicfu.locks.ReentrantLock()
+
+    private fun <T> synchronized(block: () -> T): T {
+        lock.lock()
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    actual override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    actual override fun close() {
+        synchronized { this.destroy() }
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.value
+            if (c == 0L) {
+                throw IllegalStateException("${this::class::simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this::class::simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiPointerDestroyer(private val pointer: Pointer?) : Disposable {
+        override fun destroy() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.uniffi_luciola_uniffi_fn_free_replayguard(ptr, status)
+                }
+            }
+        }
+    }
+
+    public fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall { status ->
+            UniffiLib.uniffi_luciola_uniffi_fn_clone_replayguard(pointer!!, status)
+        }!!
+    }
+
+    
+    /**
+     * Validate `(peer_id, req_id, ts_ms)` against the current wall clock.
+     */
+    @Throws(ReplayGuardException::class)
+    public actual override fun `check`(`peerId`: kotlin.String, `reqId`: kotlin.String, `tsMs`: kotlin.Long): kotlin.Long {
+        return FfiConverterLong.lift(callWithPointer {
+            uniffiRustCallWithError(ReplayGuardExceptionErrorHandler) { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_replayguard_check(
+                    it,
+                    FfiConverterString.lower(`peerId`),
+                    FfiConverterString.lower(`reqId`),
+                    FfiConverterLong.lower(`tsMs`),
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Deterministic validation at an explicit `now_ms` (Unix milliseconds).
+     */
+    @Throws(ReplayGuardException::class)
+    public actual override fun `checkAt`(`peerId`: kotlin.String, `reqId`: kotlin.String, `tsMs`: kotlin.Long, `nowMs`: kotlin.Long): kotlin.Long {
+        return FfiConverterLong.lift(callWithPointer {
+            uniffiRustCallWithError(ReplayGuardExceptionErrorHandler) { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_replayguard_check_at(
+                    it,
+                    FfiConverterString.lower(`peerId`),
+                    FfiConverterString.lower(`reqId`),
+                    FfiConverterLong.lower(`tsMs`),
+                    FfiConverterLong.lower(`nowMs`),
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+
+    
+    public actual companion object {
+        
+        /**
+         * Create a guard with explicit clock-skew window (ms) and max entry cap.
+         */
+        public actual fun `withOptions`(`windowMs`: kotlin.ULong, `maxEntries`: kotlin.UInt): ReplayGuard {
+            return FfiConverterTypeReplayGuard.lift(uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_constructor_replayguard_with_options(
+                    FfiConverterULong.lower(`windowMs`),
+                    FfiConverterUInt.lower(`maxEntries`),
+                    uniffiRustCallStatus,
+                )
+            }!!)
+        }
+
+        
+    }
+    
+}
+
+
+
+
+
+public object FfiConverterTypeReplayGuard: FfiConverter<ReplayGuard, Pointer> {
+
+    override fun lower(value: ReplayGuard): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): ReplayGuard {
+        return ReplayGuard(value)
+    }
+
+    override fun read(buf: ByteBuffer): ReplayGuard {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(buf.getLong().toPointer())
+    }
+
+    override fun allocationSize(value: ReplayGuard): ULong = 8UL
+
+    override fun write(value: ReplayGuard, buf: ByteBuffer) {
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(lower(value).toLong())
@@ -6875,6 +7425,7 @@ public object FfiConverterTypeWanConfig: FfiConverterRustBuffer<WanConfig> {
             FfiConverterBoolean.read(buf),
             FfiConverterUShort.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -6891,7 +7442,8 @@ public object FfiConverterTypeWanConfig: FfiConverterRustBuffer<WanConfig> {
             FfiConverterULong.allocationSize(value.`punchTimeoutMs`) +
             FfiConverterBoolean.allocationSize(value.`enableHolePunching`) +
             FfiConverterUShort.allocationSize(value.`tcpPort`) +
-            FfiConverterBoolean.allocationSize(value.`progressive`)
+            FfiConverterBoolean.allocationSize(value.`progressive`) +
+            FfiConverterOptionalString.allocationSize(value.`proxy`)
     )
 
     override fun write(value: WanConfig, buf: ByteBuffer) {
@@ -6908,6 +7460,7 @@ public object FfiConverterTypeWanConfig: FfiConverterRustBuffer<WanConfig> {
         FfiConverterBoolean.write(value.`enableHolePunching`, buf)
         FfiConverterUShort.write(value.`tcpPort`, buf)
         FfiConverterBoolean.write(value.`progressive`, buf)
+        FfiConverterOptionalString.write(value.`proxy`, buf)
     }
 }
 
@@ -6954,6 +7507,74 @@ public object FfiConverterTypeChannelType: FfiConverterRustBuffer<ChannelType> {
 
     override fun write(value: ChannelType, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+public object FfiConverterTypeConfirmationCodeStatus : FfiConverterRustBuffer<ConfirmationCodeStatus>{
+    override fun read(buf: ByteBuffer): ConfirmationCodeStatus {
+        return when(buf.getInt()) {
+            1 -> ConfirmationCodeStatus.Accepted
+            2 -> ConfirmationCodeStatus.Mismatch(
+                FfiConverterUInt.read(buf),
+                )
+            3 -> ConfirmationCodeStatus.Expired
+            4 -> ConfirmationCodeStatus.LockedOrConsumed
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: ConfirmationCodeStatus): ULong = when(value) {
+        is ConfirmationCodeStatus.Accepted -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ConfirmationCodeStatus.Mismatch -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`remainingAttempts`)
+            )
+        }
+        is ConfirmationCodeStatus.Expired -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ConfirmationCodeStatus.LockedOrConsumed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: ConfirmationCodeStatus, buf: ByteBuffer) {
+        when(value) {
+            is ConfirmationCodeStatus.Accepted -> {
+                buf.putInt(1)
+                Unit
+            }
+            is ConfirmationCodeStatus.Mismatch -> {
+                buf.putInt(2)
+                FfiConverterUInt.write(value.`remainingAttempts`, buf)
+                Unit
+            }
+            is ConfirmationCodeStatus.Expired -> {
+                buf.putInt(3)
+                Unit
+            }
+            is ConfirmationCodeStatus.LockedOrConsumed -> {
+                buf.putInt(4)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 }
 
@@ -7030,6 +7651,67 @@ public object FfiConverterTypeRelayCryptoError : FfiConverterRustBuffer<RelayCry
             }
             is RelayCryptoException.BadKeyLength -> {
                 buf.putInt(2)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+public object ReplayGuardExceptionErrorHandler : UniffiRustCallStatusErrorHandler<ReplayGuardException> {
+    override fun lift(errorBuf: RustBufferByValue): ReplayGuardException = FfiConverterTypeReplayGuardError.lift(errorBuf)
+}
+
+public object FfiConverterTypeReplayGuardError : FfiConverterRustBuffer<ReplayGuardException> {
+    override fun read(buf: ByteBuffer): ReplayGuardException {
+        return when (buf.getInt()) {
+            1 -> ReplayGuardException.InvalidId()
+            2 -> ReplayGuardException.ClockSkew()
+            3 -> ReplayGuardException.Replayed()
+            4 -> ReplayGuardException.Internal()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: ReplayGuardException): ULong {
+        return when (value) {
+            is ReplayGuardException.InvalidId -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is ReplayGuardException.ClockSkew -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is ReplayGuardException.Replayed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is ReplayGuardException.Internal -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: ReplayGuardException, buf: ByteBuffer) {
+        when (value) {
+            is ReplayGuardException.InvalidId -> {
+                buf.putInt(1)
+                Unit
+            }
+            is ReplayGuardException.ClockSkew -> {
+                buf.putInt(2)
+                Unit
+            }
+            is ReplayGuardException.Replayed -> {
+                buf.putInt(3)
+                Unit
+            }
+            is ReplayGuardException.Internal -> {
+                buf.putInt(4)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

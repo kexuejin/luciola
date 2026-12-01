@@ -109,6 +109,75 @@ public object NoPointer
 
 
 
+
+
+/**
+ * Six-character confirmation code challenge with TTL and retry limit.
+ */
+public interface ConfirmationCodeChallengeInterface {
+    
+    /**
+     * Human-readable code formatted with a middle space (e.g. `"A7K 9P2"`).
+     */
+    public fun `displayCode`(): kotlin.String
+    
+    /**
+     * Verify a candidate code in constant time.
+     */
+    public fun `verify`(`candidate`: kotlin.String): ConfirmationCodeStatus
+    
+    public companion object
+}
+
+
+/**
+ * Six-character confirmation code challenge with TTL and retry limit.
+ */
+public expect open class ConfirmationCodeChallenge: Disposable, ConfirmationCodeChallengeInterface {
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("ConvertSecondaryConstructorToPrimary")
+    public constructor(noPointer: NoPointer)
+
+    
+
+    override fun destroy()
+    override fun close()
+
+    
+    /**
+     * Human-readable code formatted with a middle space (e.g. `"A7K 9P2"`).
+     */
+    public override fun `displayCode`(): kotlin.String
+    
+    /**
+     * Verify a candidate code in constant time.
+     */
+    public override fun `verify`(`candidate`: kotlin.String): ConfirmationCodeStatus
+    
+
+    public companion object {
+        
+        /**
+         * Generate a fresh random 6-character confirmation code (120 s TTL, 3 max attempts).
+         */
+        public fun `generate`(): ConfirmationCodeChallenge
+        
+        /**
+         * Construct a challenge with explicit code, TTL in milliseconds, and retry budget.
+         */
+        public fun `withCode`(`code`: kotlin.String, `ttlMs`: kotlin.ULong, `maxAttempts`: kotlin.UInt): ConfirmationCodeChallenge
+        
+    }
+    
+}
+
+
+
+
 /**
  * Active P2P discovery session backed by the Luciola UDP broadcast engine.
  *
@@ -293,6 +362,78 @@ public expect open class DiscoverySession: Disposable, DiscoverySessionInterface
 
     
     public companion object
+}
+
+
+
+
+/**
+ * Bounded sliding-window FIFO replay guard for stateless control and pairing frames.
+ */
+public interface ReplayGuardInterface {
+    
+    /**
+     * Validate `(peer_id, req_id, ts_ms)` against the current wall clock.
+     */
+    @Throws(ReplayGuardException::class)
+    public fun `check`(`peerId`: kotlin.String, `reqId`: kotlin.String, `tsMs`: kotlin.Long): kotlin.Long
+    
+    /**
+     * Deterministic validation at an explicit `now_ms` (Unix milliseconds).
+     */
+    @Throws(ReplayGuardException::class)
+    public fun `checkAt`(`peerId`: kotlin.String, `reqId`: kotlin.String, `tsMs`: kotlin.Long, `nowMs`: kotlin.Long): kotlin.Long
+    
+    public companion object
+}
+
+
+/**
+ * Bounded sliding-window FIFO replay guard for stateless control and pairing frames.
+ */
+public expect open class ReplayGuard: Disposable, ReplayGuardInterface {
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    /**
+     * Create a guard with defaults (±5 min window, 16,384 max entries).
+     */
+    public constructor(noPointer: NoPointer)
+
+    
+    /**
+     * Create a guard with defaults (±5 min window, 16,384 max entries).
+     */
+    public constructor()
+
+    override fun destroy()
+    override fun close()
+
+    
+    /**
+     * Validate `(peer_id, req_id, ts_ms)` against the current wall clock.
+     */
+    @Throws(ReplayGuardException::class)
+    public override fun `check`(`peerId`: kotlin.String, `reqId`: kotlin.String, `tsMs`: kotlin.Long): kotlin.Long
+    
+    /**
+     * Deterministic validation at an explicit `now_ms` (Unix milliseconds).
+     */
+    @Throws(ReplayGuardException::class)
+    public override fun `checkAt`(`peerId`: kotlin.String, `reqId`: kotlin.String, `tsMs`: kotlin.Long, `nowMs`: kotlin.Long): kotlin.Long
+    
+
+    public companion object {
+        
+        /**
+         * Create a guard with explicit clock-skew window (ms) and max entry cap.
+         */
+        public fun `withOptions`(`windowMs`: kotlin.ULong, `maxEntries`: kotlin.UInt): ReplayGuard
+        
+    }
+    
 }
 
 
@@ -2069,7 +2210,14 @@ public data class WanConfig (
     /**
      * Start streaming over the relay immediately and migrate to direct later.
      */
-    var `progressive`: kotlin.Boolean
+    var `progressive`: kotlin.Boolean, 
+    /**
+     * Optional HTTP `CONNECT` proxy for the signalling connection.
+     *
+     * `None` honours process environment (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`);
+     * `Some("")` disables proxying; `Some("http://...")` forces that proxy.
+     */
+    var `proxy`: kotlin.String? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -2089,6 +2237,7 @@ public data class WanConfig (
         if (`enableHolePunching` != other.`enableHolePunching`) return false
         if (`tcpPort` != other.`tcpPort`) return false
         if (`progressive` != other.`progressive`) return false
+        if (`proxy` != other.`proxy`) return false
 
         return true
     }
@@ -2106,6 +2255,7 @@ public data class WanConfig (
         result = 31 * result + `enableHolePunching`.hashCode()
         result = 31 * result + `tcpPort`.hashCode()
         result = 31 * result + `progressive`.hashCode()
+        result = 31 * result + (`proxy`?.hashCode() ?: 0)
         return result
     }
     public companion object
@@ -2169,6 +2319,51 @@ public enum class ChannelType {
      */
     USB_ADB_DIRECT;
     public companion object
+}
+
+
+
+
+
+
+/**
+ * Outcome of verifying a 6-character pairing confirmation code.
+ */
+
+public sealed class ConfirmationCodeStatus {
+    
+    /**
+     * Code matched (challenge is now consumed).
+     */
+    
+    public object Accepted : ConfirmationCodeStatus() 
+    
+    
+    /**
+     * Code did not match; `remaining_attempts` tries remain before lockout.
+     */
+    public data class Mismatch(
+        /**
+         * Remaining verification attempts before lockout.
+         */
+        val `remainingAttempts`: kotlin.UInt,
+    ) : ConfirmationCodeStatus() {
+    }
+    
+    /**
+     * Challenge TTL elapsed.
+     */
+    
+    public object Expired : ConfirmationCodeStatus() 
+    
+    
+    /**
+     * Challenge was already accepted or locked out after max attempts.
+     */
+    
+    public object LockedOrConsumed : ConfirmationCodeStatus() 
+    
+    
 }
 
 
@@ -2266,6 +2461,53 @@ public sealed class RelayCryptoException: kotlin.Exception() {
      */
     public class BadKeyLength(
     ) : RelayCryptoException() {
+        override val message: String
+            get() = ""
+    }
+    
+}
+
+
+
+
+
+/**
+ * Reason a stateless control or pairing frame was rejected by [`ReplayGuard`].
+ */
+public sealed class ReplayGuardException: kotlin.Exception() {
+    
+    /**
+     * Request identifier length is outside `[8, 128]` characters.
+     */
+    public class InvalidId(
+    ) : ReplayGuardException() {
+        override val message: String
+            get() = ""
+    }
+    
+    /**
+     * Timestamp is zero/negative or outside the allowed clock-skew window.
+     */
+    public class ClockSkew(
+    ) : ReplayGuardException() {
+        override val message: String
+            get() = ""
+    }
+    
+    /**
+     * `(peer_id, req_id)` was already seen within the active TTL window.
+     */
+    public class Replayed(
+    ) : ReplayGuardException() {
+        override val message: String
+            get() = ""
+    }
+    
+    /**
+     * Internal mutex was poisoned.
+     */
+    public class Internal(
+    ) : ReplayGuardException() {
         override val message: String
             get() = ""
     }

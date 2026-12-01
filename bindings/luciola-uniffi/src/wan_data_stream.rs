@@ -523,6 +523,7 @@ mod tests {
             enable_hole_punching: true,
             tcp_port: 0,
             progressive: false,
+            proxy: None,
         }
     }
 

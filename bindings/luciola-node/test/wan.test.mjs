@@ -118,6 +118,81 @@ test('connectWan rejects a missing room before touching the network', async () =
   );
 });
 
+test('connectWanStream auto-derives room and enforces policy before network', async () => {
+  const seed = randomBytes(32);
+  await assert.rejects(
+    luciola.connectWanStream({
+      signalingEndpoint: 'ws://127.0.0.1:1/ws',
+      room: '',
+      epoch: 0,
+      psk: Buffer.from('test-psk'),
+      identitySeed: seed,
+      myPublicKey: publicKeyFromSeed(seed),
+      peerPublicKey: publicKeyFromSeed(randomBytes(32)),
+      proxy: '',
+      relay: {
+        allowRelay: false,
+        allowWanSignaling: false,
+        relayEndpoints: [],
+        connectionTimeoutMs: 3000,
+      },
+    }),
+    /policy|denied|signalling/i,
+  );
+});
+
+test('createWanDuplex wraps a WanDataStream-compatible object as a Node Duplex', async () => {
+  const chunks = [Buffer.from('hello '), Buffer.from('luciola')];
+  const written = [];
+  let shutDown = false;
+  const fakeStream = {
+    async read() {
+      return chunks.length > 0 ? chunks.shift() : null;
+    },
+    async write(buf) {
+      written.push(Buffer.from(buf));
+    },
+    async shutdown() {
+      shutDown = true;
+    },
+    channelType: () => 'relay_forwarded',
+    remoteAddr: () => null,
+    peerFingerprint: () => 'sha256:00',
+  };
+
+  const duplex = luciola.createWanDuplex(fakeStream);
+  await new Promise((resolve, reject) => {
+    duplex.end(Buffer.from('outbound'), (err) => (err ? reject(err) : resolve()));
+  });
+  const received = [];
+  for await (const c of duplex) {
+    received.push(c);
+  }
+  assert.equal(Buffer.concat(received).toString('utf8'), 'hello luciola');
+  assert.equal(Buffer.concat(written).toString('utf8'), 'outbound');
+  assert.equal(shutDown, true);
+});
+
+test('ConfirmationCodeChallenge verifies, counts retries, and locks out', () => {
+  const challenge = luciola.ConfirmationCodeChallenge.withCode('A7K9P2', 60_000, 2);
+  assert.equal(challenge.displayCode(), 'A7K 9P2');
+  const miss = challenge.verify('000000');
+  assert.equal(miss.status, 'mismatch');
+  assert.equal(miss.remainingAttempts, 1);
+  const ok = challenge.verify('a7k-9p2');
+  assert.equal(ok.status, 'accepted');
+  const reused = challenge.verify('A7K 9P2');
+  assert.equal(reused.status, 'locked_or_consumed');
+});
+
+test('ReplayGuard rejects short IDs, clock skew, and duplicate requests', () => {
+  const guard = new luciola.ReplayGuard(60_000, 128);
+  assert.equal(guard.checkAt('peer-a', 'req-12345678', 1_000_000, 1_000_000), 1_000_000);
+  assert.throws(() => guard.checkAt('peer-a', 'req-12345678', 1_000_000, 1_000_000), /replayed/);
+  assert.throws(() => guard.checkAt('peer-a', 'short', 1_000_000, 1_000_000), /invalid_id/);
+  assert.throws(() => guard.checkAt('peer-a', 'req-99999999', 1_000_000, 2_000_000), /clock_skew/);
+});
+
 test(
   'two Node peers meet over WAN and agree on one channel',
   { skip: E2E && ENDPOINT ? false : 'set LUCIOLA_WAN_E2E=1 and LUCIOLA_WAN_ENDPOINT' },

@@ -454,6 +454,22 @@ fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
+    typealias FfiType = Int64
+    typealias SwiftType = Int64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int64, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
     typealias FfiType = Double
     typealias SwiftType = Double
@@ -549,6 +565,179 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
         writeBytes(&buf, value)
     }
 }
+
+
+
+
+/**
+ * Six-character confirmation code challenge with TTL and retry limit.
+ */
+public protocol ConfirmationCodeChallengeProtocol: AnyObject, Sendable {
+    
+    /**
+     * Human-readable code formatted with a middle space (e.g. `"A7K 9P2"`).
+     */
+    func displayCode()  -> String
+    
+    /**
+     * Verify a candidate code in constant time.
+     */
+    func verify(candidate: String)  -> ConfirmationCodeStatus
+    
+}
+/**
+ * Six-character confirmation code challenge with TTL and retry limit.
+ */
+open class ConfirmationCodeChallenge: ConfirmationCodeChallengeProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_luciola_uniffi_fn_clone_confirmationcodechallenge(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_luciola_uniffi_fn_free_confirmationcodechallenge(pointer, $0) }
+    }
+
+    
+    /**
+     * Generate a fresh random 6-character confirmation code (120 s TTL, 3 max attempts).
+     */
+public static func generate() -> ConfirmationCodeChallenge  {
+    return try!  FfiConverterTypeConfirmationCodeChallenge_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_generate($0
+    )
+})
+}
+    
+    /**
+     * Construct a challenge with explicit code, TTL in milliseconds, and retry budget.
+     */
+public static func withCode(code: String, ttlMs: UInt64, maxAttempts: UInt32) -> ConfirmationCodeChallenge  {
+    return try!  FfiConverterTypeConfirmationCodeChallenge_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_constructor_confirmationcodechallenge_with_code(
+        FfiConverterString.lower(code),
+        FfiConverterUInt64.lower(ttlMs),
+        FfiConverterUInt32.lower(maxAttempts),$0
+    )
+})
+}
+    
+
+    
+    /**
+     * Human-readable code formatted with a middle space (e.g. `"A7K 9P2"`).
+     */
+open func displayCode() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_display_code(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Verify a candidate code in constant time.
+     */
+open func verify(candidate: String) -> ConfirmationCodeStatus  {
+    return try!  FfiConverterTypeConfirmationCodeStatus_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_confirmationcodechallenge_verify(self.uniffiClonePointer(),
+        FfiConverterString.lower(candidate),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConfirmationCodeChallenge: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = ConfirmationCodeChallenge
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> ConfirmationCodeChallenge {
+        return ConfirmationCodeChallenge(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: ConfirmationCodeChallenge) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConfirmationCodeChallenge {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: ConfirmationCodeChallenge, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConfirmationCodeChallenge_lift(_ pointer: UnsafeMutableRawPointer) throws -> ConfirmationCodeChallenge {
+    return try FfiConverterTypeConfirmationCodeChallenge.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConfirmationCodeChallenge_lower(_ value: ConfirmationCodeChallenge) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeConfirmationCodeChallenge.lower(value)
+}
+
+
 
 
 
@@ -860,6 +1049,184 @@ public func FfiConverterTypeDiscoverySession_lift(_ pointer: UnsafeMutableRawPoi
 #endif
 public func FfiConverterTypeDiscoverySession_lower(_ value: DiscoverySession) -> UnsafeMutableRawPointer {
     return FfiConverterTypeDiscoverySession.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Bounded sliding-window FIFO replay guard for stateless control and pairing frames.
+ */
+public protocol ReplayGuardProtocol: AnyObject, Sendable {
+    
+    /**
+     * Validate `(peer_id, req_id, ts_ms)` against the current wall clock.
+     */
+    func check(peerId: String, reqId: String, tsMs: Int64) throws  -> Int64
+    
+    /**
+     * Deterministic validation at an explicit `now_ms` (Unix milliseconds).
+     */
+    func checkAt(peerId: String, reqId: String, tsMs: Int64, nowMs: Int64) throws  -> Int64
+    
+}
+/**
+ * Bounded sliding-window FIFO replay guard for stateless control and pairing frames.
+ */
+open class ReplayGuard: ReplayGuardProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_luciola_uniffi_fn_clone_replayguard(self.pointer, $0) }
+    }
+    /**
+     * Create a guard with defaults (±5 min window, 16,384 max entries).
+     */
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_luciola_uniffi_fn_constructor_replayguard_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_luciola_uniffi_fn_free_replayguard(pointer, $0) }
+    }
+
+    
+    /**
+     * Create a guard with explicit clock-skew window (ms) and max entry cap.
+     */
+public static func withOptions(windowMs: UInt64, maxEntries: UInt32) -> ReplayGuard  {
+    return try!  FfiConverterTypeReplayGuard_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_constructor_replayguard_with_options(
+        FfiConverterUInt64.lower(windowMs),
+        FfiConverterUInt32.lower(maxEntries),$0
+    )
+})
+}
+    
+
+    
+    /**
+     * Validate `(peer_id, req_id, ts_ms)` against the current wall clock.
+     */
+open func check(peerId: String, reqId: String, tsMs: Int64)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeReplayGuardError_lift) {
+    uniffi_luciola_uniffi_fn_method_replayguard_check(self.uniffiClonePointer(),
+        FfiConverterString.lower(peerId),
+        FfiConverterString.lower(reqId),
+        FfiConverterInt64.lower(tsMs),$0
+    )
+})
+}
+    
+    /**
+     * Deterministic validation at an explicit `now_ms` (Unix milliseconds).
+     */
+open func checkAt(peerId: String, reqId: String, tsMs: Int64, nowMs: Int64)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeReplayGuardError_lift) {
+    uniffi_luciola_uniffi_fn_method_replayguard_check_at(self.uniffiClonePointer(),
+        FfiConverterString.lower(peerId),
+        FfiConverterString.lower(reqId),
+        FfiConverterInt64.lower(tsMs),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReplayGuard: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = ReplayGuard
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> ReplayGuard {
+        return ReplayGuard(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: ReplayGuard) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReplayGuard {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: ReplayGuard, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReplayGuard_lift(_ pointer: UnsafeMutableRawPointer) throws -> ReplayGuard {
+    return try FfiConverterTypeReplayGuard.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReplayGuard_lower(_ value: ReplayGuard) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeReplayGuard.lower(value)
 }
 
 
@@ -5129,6 +5496,13 @@ public struct WanConfig {
      * Start streaming over the relay immediately and migrate to direct later.
      */
     public var progressive: Bool
+    /**
+     * Optional HTTP `CONNECT` proxy for the signalling connection.
+     *
+     * `None` honours process environment (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`);
+     * `Some("")` disables proxying; `Some("http://...")` forces that proxy.
+     */
+    public var proxy: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5172,7 +5546,13 @@ public struct WanConfig {
          */tcpPort: UInt16, 
         /**
          * Start streaming over the relay immediately and migrate to direct later.
-         */progressive: Bool) {
+         */progressive: Bool, 
+        /**
+         * Optional HTTP `CONNECT` proxy for the signalling connection.
+         *
+         * `None` honours process environment (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`);
+         * `Some("")` disables proxying; `Some("http://...")` forces that proxy.
+         */proxy: String? = nil) {
         self.signalingEndpoint = signalingEndpoint
         self.room = room
         self.epoch = epoch
@@ -5186,6 +5566,7 @@ public struct WanConfig {
         self.enableHolePunching = enableHolePunching
         self.tcpPort = tcpPort
         self.progressive = progressive
+        self.proxy = proxy
     }
 }
 
@@ -5235,6 +5616,9 @@ extension WanConfig: Equatable, Hashable {
         if lhs.progressive != rhs.progressive {
             return false
         }
+        if lhs.proxy != rhs.proxy {
+            return false
+        }
         return true
     }
 
@@ -5252,6 +5636,7 @@ extension WanConfig: Equatable, Hashable {
         hasher.combine(enableHolePunching)
         hasher.combine(tcpPort)
         hasher.combine(progressive)
+        hasher.combine(proxy)
     }
 }
 
@@ -5276,7 +5661,8 @@ public struct FfiConverterTypeWanConfig: FfiConverterRustBuffer {
                 punchTimeoutMs: FfiConverterUInt64.read(from: &buf), 
                 enableHolePunching: FfiConverterBool.read(from: &buf), 
                 tcpPort: FfiConverterUInt16.read(from: &buf), 
-                progressive: FfiConverterBool.read(from: &buf)
+                progressive: FfiConverterBool.read(from: &buf), 
+                proxy: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -5294,6 +5680,7 @@ public struct FfiConverterTypeWanConfig: FfiConverterRustBuffer {
         FfiConverterBool.write(value.enableHolePunching, into: &buf)
         FfiConverterUInt16.write(value.tcpPort, into: &buf)
         FfiConverterBool.write(value.progressive, into: &buf)
+        FfiConverterOptionString.write(value.proxy, into: &buf)
     }
 }
 
@@ -5525,6 +5912,111 @@ public func FfiConverterTypeChannelType_lower(_ value: ChannelType) -> RustBuffe
 
 
 extension ChannelType: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Outcome of verifying a 6-character pairing confirmation code.
+ */
+
+public enum ConfirmationCodeStatus {
+    
+    /**
+     * Code matched (challenge is now consumed).
+     */
+    case accepted
+    /**
+     * Code did not match; `remaining_attempts` tries remain before lockout.
+     */
+    case mismatch(
+        /**
+         * Remaining verification attempts before lockout.
+         */remainingAttempts: UInt32
+    )
+    /**
+     * Challenge TTL elapsed.
+     */
+    case expired
+    /**
+     * Challenge was already accepted or locked out after max attempts.
+     */
+    case lockedOrConsumed
+}
+
+
+#if compiler(>=6)
+extension ConfirmationCodeStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConfirmationCodeStatus: FfiConverterRustBuffer {
+    typealias SwiftType = ConfirmationCodeStatus
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConfirmationCodeStatus {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .accepted
+        
+        case 2: return .mismatch(remainingAttempts: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 3: return .expired
+        
+        case 4: return .lockedOrConsumed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ConfirmationCodeStatus, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .accepted:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .mismatch(remainingAttempts):
+            writeInt(&buf, Int32(2))
+            FfiConverterUInt32.write(remainingAttempts, into: &buf)
+            
+        
+        case .expired:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .lockedOrConsumed:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConfirmationCodeStatus_lift(_ buf: RustBuffer) throws -> ConfirmationCodeStatus {
+    return try FfiConverterTypeConfirmationCodeStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConfirmationCodeStatus_lower(_ value: ConfirmationCodeStatus) -> RustBuffer {
+    return FfiConverterTypeConfirmationCodeStatus.lower(value)
+}
+
+
+extension ConfirmationCodeStatus: Equatable, Hashable {}
 
 
 
@@ -5828,6 +6320,111 @@ extension RelayCryptoError: Equatable, Hashable {}
 
 
 extension RelayCryptoError: Foundation.LocalizedError {
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+}
+
+
+
+
+
+/**
+ * Reason a stateless control or pairing frame was rejected by [`ReplayGuard`].
+ */
+public enum ReplayGuardError: Swift.Error {
+
+    
+    
+    /**
+     * Request identifier length is outside `[8, 128]` characters.
+     */
+    case InvalidId
+    /**
+     * Timestamp is zero/negative or outside the allowed clock-skew window.
+     */
+    case ClockSkew
+    /**
+     * `(peer_id, req_id)` was already seen within the active TTL window.
+     */
+    case Replayed
+    /**
+     * Internal mutex was poisoned.
+     */
+    case Internal
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReplayGuardError: FfiConverterRustBuffer {
+    typealias SwiftType = ReplayGuardError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReplayGuardError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .InvalidId
+        case 2: return .ClockSkew
+        case 3: return .Replayed
+        case 4: return .Internal
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReplayGuardError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .InvalidId:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ClockSkew:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .Replayed:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .Internal:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReplayGuardError_lift(_ buf: RustBuffer) throws -> ReplayGuardError {
+    return try FfiConverterTypeReplayGuardError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReplayGuardError_lower(_ value: ReplayGuardError) -> RustBuffer {
+    return FfiConverterTypeReplayGuardError.lower(value)
+}
+
+
+extension ReplayGuardError: Equatable, Hashable {}
+
+
+
+
+extension ReplayGuardError: Foundation.LocalizedError {
     public var errorDescription: String? {
         String(reflecting: self)
     }
@@ -8501,6 +9098,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_luciola_uniffi_checksum_func_wan_derive_room_id() != 57681) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_luciola_uniffi_checksum_method_confirmationcodechallenge_display_code() != 9299) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_confirmationcodechallenge_verify() != 61903) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_luciola_uniffi_checksum_method_discoverysession_is_bound() != 50984) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8523,6 +9126,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_discoverysession_stop() != 1480) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_replayguard_check() != 10863) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_replayguard_check_at() != 28516) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_securehub_add_allowed_peer() != 50106) {
@@ -8708,7 +9317,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_luciola_uniffi_checksum_method_wantunnelsession_stop_udp_forward() != 16388) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_generate() != 52691) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_with_code() != 19131) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_luciola_uniffi_checksum_constructor_discoverysession_new() != 49533) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_constructor_replayguard_new() != 1522) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_constructor_replayguard_with_options() != 32979) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_constructor_securehub_start() != 17026) {
