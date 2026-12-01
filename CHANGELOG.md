@@ -12,48 +12,60 @@ Entries are newest-first. Short hashes in parentheses are the commits that carry
 change, taken from the repository history; where one change needed several commits the
 primary one is cited.
 
-> **Release state (checked 2026-12-01, after the 0.14.0 publish).** All four
-> version homes are at **0.14.0**, and 0.14.0 is what the registries carry:
+> **Release state (checked 2026-12-01, after the 0.15.0 publish).** All four
+> version homes are at **0.15.0**, and 0.15.0 is what the registries carry:
 >
-> - **crates.io — 0.14.0 published and read back.** `verify-release-state.sh`
->   reports `OK` for all seven crates (`luciola`, `luciola-ip`, `luciola-proto`,
->   `luciola-net`, `luciola-transfer`, `luciola-tunnel`, `luciola-cli`) against
->   the registry API. Published in the dependency order the script encodes
->   (`luciola-transfer` before `luciola`, which carries it as an exact-version
->   optional dependency). `0.13.1` remains the last version verified by
->   unpacking the tarball; `0.14.0` was verified by read-back only.
-> - **mavenLocal — 0.14.0.** Built at `9ea7512` (the release commit) and
->   published by `scripts/publish-maven-local.sh` from a clean tree; tag
->   `v0.14.0` adds only the CHANGELOG entry, so `crates/` is identical. AAR
->   sha256 `d5cff8960e95dbc15efc9e7703ce507d6f0defeb4ef0dc4debfb96de80dc7a2d`,
->   embedded `jni/arm64-v8a/libluciola_uniffi.so`
->   `087971f897dd846f9df23a094882a1a9010e7201e35e6468b21ad46fa9db3ccc`
->   (0.13.1 was `b631670f…`). Local dev only — never add `mavenLocal()` to a
->   consumer.
-> - **Maven Central — still 0.11.0, blocked until 2027-01-01.** The 0.13.1
->   upload (`89859ec8-fca2-436a-8c36-1044b0f7e774`) was accepted and then failed
->   on the organization release-size quota, and the API now reads **"Usage
->   resets 2027-01-01"** — the 2026-12-01 boundary that was waited for did not
->   free it. Nothing was retried for 0.14.0: Central is a known warning, not a
->   gate. Kotlin/JVM consumers use `mavenLocal()` +
->   `scripts/publish-maven-local.sh` or pin the published `0.11.0`. Do not
->   document a Central `0.12.x`–`0.14.x` coordinate as available.
-> - **iOS — `LuciolaUniFFI-0.14.0.zip`** (34,663,700 B, sha256
->   `34d91224d1235cc895ae060467b2d3a039cc24d81be2025c1f1cc133ab32987e`) is
->   attached to tag `v0.14.0`, together with
->   `LuciolaUniFFI-0.14.0.zip.sha256` — the 0.13.1 artifact had no checksum
->   beside it, and `fetch-engine.sh` skipped verification as a result. The zip
->   **now carries `luciola_uniffi.swift` at its top level**; 0.13.1 shipped the
->   framework alone, so a consumer's fetch downloaded 34 MB and then died at
->   `cp` with `No such file or directory`, naming neither the artifact nor the
->   missing file.
-> - **Desktop native libraries — `v0.14.0`.** `libluciola_uniffi.dylib`
->   (8,511,696 B), `libluciola_uniffi.so` (10,132,680 B), `luciola_uniffi.dll`
->   (8,500,736 B) and the 3-line merged `SHA256SUMS`, uploaded by
->   `desktop-native-release.yml` on the tag push and read back by the verifier.
->   Assets are flat by basename.
+> - **crates.io — 0.15.0 published and read back.** All eight workspace crates
+>   (`luciola`, `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
+>   `luciola-tunnel`, `luciola-signaling`, `luciola-cli`) are published at
+>   `0.15.0` and verified via `scripts/verify-release-state.sh --deep`.
+> - **mavenLocal — 0.15.0.** Built at `3dfdd6e` and published by
+>   `scripts/publish-maven-local.sh` from a clean tree. Embedded
+>   `jni/arm64-v8a/libluciola_uniffi.so` sha256
+>   `2432c22283889a2e83eb21ebcfa119cf63f96354e49fdacf8dd7fdc641307058`. Local dev
+>   only — never add `mavenLocal()` to a consumer.
+> - **Maven Central — still 0.11.0, blocked until 2027-01-01** by the
+>   organization release-size quota. A `GitHubPackages` repository target and
+>   `scripts/publish-github-packages.sh` are now available as an opt-in mirror.
+> - **iOS — `LuciolaUniFFI-0.15.0.zip`** (sha256
+>   `25b0aa2f381c8156e54f9f5a2cecf313b72447133f34b6802a3fceec75350caa`) and
+>   `LuciolaUniFFI-0.15.0.zip.sha256` are attached to tag `v0.15.0` and wired
+>   into root `Package.swift` for SwiftPM consumption.
+> - **Desktop native libraries — `v0.15.0`.** `libluciola_uniffi.dylib`,
+>   `libluciola_uniffi.so`, `luciola_uniffi.dll`, and the 3-line merged
+>   `SHA256SUMS` uploaded by `desktop-native-release.yml` and verified
+>   byte-for-byte by `scripts/verify-release-state.sh --deep`.
 > - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
 >   Node, build `bindings/luciola-node` from source.
+
+
+## [0.15.0] - 2026-12-01
+
+### Added
+- **Self-hosted Rust signaling & blind encrypted relay server** (`luciola-signaling`,
+  `1277384`, `deploy/rust-signaling/Dockerfile`): single-binary, wire-compatible
+  alternative to `deploy/cloudflare-signaling` (`/health`, `/ws`, pre-upgrade
+  Ed25519 signature verification, `epoch ± 1`, `x-luciola-epoch` header, nonce
+  replay protection, 20 joins/min rate limit, 2-peer cap, 32-frame pre-join
+  buffer, wire-layer 32 KiB `WebSocketConfig` cap, 256 msg/s per peer, and
+  35-minute room TTL).
+- **`luciola-cli doctor`** (`7507368`): single-command environment diagnostic
+  combining interface / IPv6 / overlay / proxy Fake-IP inspection, discovery
+  UDP port conflict check, STUN / RFC 5780 NAT probing, and signaling `/health`
+  (with HTTP chunked decoding and clock-drift reporting) with `--json` output.
+- **UniFFI & Node.js binding alignment** (`3dfdd6e`):
+  - Exposed `WanConfig.proxy`, `ConfirmationCodeChallenge`, and `ReplayGuard`
+    across UniFFI (KMP + Swift) and Node.js.
+  - Added async full-duplex `connectWanStream` / `WanDataStream` and
+    `createWanDuplex` (standard Node `stream.Duplex`) to `bindings/luciola-node`.
+  - Regenerated KMP (with cinterop `nativeMain`) and Swift bindings.
+- **Protocol parser `cargo-fuzz` suite** (`15c5536`): added 5 fuzz targets
+  (`fuzz_stun`, `fuzz_arq_packet`, `fuzz_signaling_v2`, `fuzz_mux_frame`,
+  `fuzz_transfer_meta`) and weekly nightly CI workflow (`.github/workflows/fuzz.yml`).
+- **SwiftPM & GitHub Packages distribution** (`eb1c295`): added root
+  `Package.swift` (with `LUCIOLA_LOCAL_XCFRAMEWORK=1` local override),
+  `GitHubPackages` Maven repository in `bindings/luciola-kmp/build.gradle.kts`,
+  and `scripts/publish-github-packages.sh`.
 
 
 ## [0.14.0] - 2026-12-01

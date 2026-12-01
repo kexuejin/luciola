@@ -15,8 +15,8 @@ let binaryTarget: Target = useLocalBinary
     )
     : .binaryTarget(
         name: "LuciolaUniFFI",
-        url: "https://github.com/kexuejin/luciola/releases/download/v0.14.0/LuciolaUniFFI-0.14.0.zip",
-        checksum: "34d91224d1235cc895ae060467b2d3a039cc24d81be2025c1f1cc133ab32987e"
+        url: "https://github.com/kexuejin/luciola/releases/download/v0.15.0/LuciolaUniFFI-0.15.0.zip",
+        checksum: "25b0aa2f381c8156e54f9f5a2cecf313b72447133f34b6802a3fceec75350caa"
     )
 
 let package = Package(
