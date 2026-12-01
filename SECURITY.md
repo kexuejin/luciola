@@ -82,13 +82,17 @@ the LAN-only one.
   also learn mapping and filtering behaviour — run it only as an explicit
   diagnostic, and never treat a timed-out probe as a classification.
 - **Candidate, route and relay payloads are end-to-end encrypted.** The
-  Worker only reads a JSON envelope (`v`, `t`, `s`, `ct`); the ciphertext is
-  AES-256-GCM under an HKDF-SHA256 key derived from the PSK, room and sorted
-  public keys. AAD binds room, epoch, sequence and frame kind, and the
-  sequence is strictly increasing per direction (replay protection). The
-  service therefore never sees endpoint addresses, route decisions or file
-  bytes. **Do not** add plaintext fields to the signalling envelope — the
-  privacy claim depends on every non-routing field living inside `ct`.
+  Worker forwards frames opaquely without parsing them. Clients support two
+  wire encodings carrying the exact same AES-256-GCM ciphertext under an
+  HKDF-SHA256 key derived from the PSK, room and sorted public keys: v1 JSON
+  (`v`, `t`, `s`, hex `ct`) and compact v2 binary (`[0x02][kind: 1B][seq: 8B BE][raw ct]`,
+  negotiated via `RouteDecision::bin_v2` or progressive `cap_v2` so deployed v1
+  peers remain interoperable while v2 peers eliminate the 2× hex+JSON inflation). In both versions AAD binds room,
+  epoch, sequence and frame kind, and the sequence is strictly increasing per
+  direction (replay protection). The service therefore never sees endpoint
+  addresses, route decisions or file bytes. **Do not** add plaintext fields to
+  the signalling envelope — the privacy claim depends on every non-routing
+  field living inside `ct`.
 - **Worker authentication and abuse limits.** The Worker verifies an Ed25519
   signature over `LUCIOLA_WAN_AUTH:${room}:${epoch}:${nonce}:${peer}` where
   `peer` is the presenting public key, checks a bounded 600 s epoch window,

@@ -8,11 +8,14 @@
 //! transfer data — only the room id, the public keys and online times it needs
 //! for routing.
 //!
-//! Frame envelope (JSON, the only part the Worker can read):
-//! `{"v":1,"t":"candidate|route|relay","s":<seq>,"ct":"<hex ciphertext>"}`
+//! Frame envelopes (both opaque to the Worker):
+//! - v1 JSON+hex: `{"v":1,"t":"candidate|route|relay","s":<seq>,"ct":"<hex ciphertext>"}`
+//! - v2 binary: `[0x02][kind_code: 1B][seq: 8B BE][raw ciphertext]` (negotiated
+//!   via `RouteDecision::bin_v2` or progressive `cap_v2`, halving wire overhead).
+//!
 //! `candidate` carries endpoint addresses, `route` carries the agreed data
-//! plane, and `relay` carries the fallback byte stream. All three kinds are
-//! sealed with the same key, so the Worker sees none of their contents.
+//! plane, and `relay` carries the fallback byte stream. All kinds are sealed
+//! with the same key, so the Worker sees none of their contents.
 //!
 //! AAD binds room, epoch, sequence and frame kind; the sequence is strictly
 //! increasing per direction, which gives replay protection for free. An empty
@@ -39,11 +42,45 @@ use zeroize::Zeroizing;
 const SIGNAL_INFO: &[u8] = b"LUCIOLA_WAN_SIGNAL_V1";
 /// Prefix of the string the Worker verifies with our Ed25519 identity key.
 pub(crate) const AUTH_PREFIX: &str = "LUCIOLA_WAN_AUTH";
-/// Largest encrypted frame accepted from the signalling plane.
+/// Largest encrypted plaintext accepted in a v1 JSON+hex signalling frame.
 pub(crate) const MAX_SIGNAL_FRAME: usize = 16 * 1024;
-/// Relay writes are chunked so that hex-encoded ciphertext plus the JSON
-/// envelope stays under the `MAX_SIGNAL_FRAME * 2` receive cap.
+/// Relay writes in v1 JSON+hex mode are chunked so that hex-encoded ciphertext
+/// plus the JSON envelope stays under the 32 KiB receive cap.
 pub(crate) const RELAY_CHUNK: usize = MAX_SIGNAL_FRAME - 512;
+/// Wire version byte for compact binary v2 frames (never collides with JSON `{` = 0x7b).
+pub(crate) const BINARY_FRAME_VERSION: u8 = 0x02;
+/// Fixed header size of a v2 binary frame: `[version: 1B][kind: 1B][seq: 8B BE]`.
+pub(crate) const BINARY_HEADER_LEN: usize = 10;
+/// Maximum wire size of a single signalling/relay frame (matches Worker `MAX_MESSAGE_BYTES`).
+pub(crate) const MAX_WIRE_FRAME: usize = 32 * 1024;
+/// Relay chunk size in v2 binary mode: ~2× v1 because raw ciphertext replaces hex+JSON.
+pub(crate) const BINARY_RELAY_CHUNK: usize = MAX_WIRE_FRAME - BINARY_HEADER_LEN - 64;
+/// AES-256-GCM authentication tag size in bytes.
+const AEAD_TAG_LEN: usize = 16;
+
+fn encode_binary_kind(kind: &str) -> Option<u8> {
+    match kind {
+        "candidate" => Some(0x01),
+        "route" => Some(0x02),
+        "relay" => Some(0x03),
+        "migrate_propose" => Some(0x04),
+        "migrate_ack" => Some(0x05),
+        "migrate_reject" => Some(0x06),
+        _ => None,
+    }
+}
+
+fn decode_binary_kind(code: u8) -> Option<&'static str> {
+    match code {
+        0x01 => Some("candidate"),
+        0x02 => Some("route"),
+        0x03 => Some("relay"),
+        0x04 => Some("migrate_propose"),
+        0x05 => Some("migrate_ack"),
+        0x06 => Some("migrate_reject"),
+        _ => None,
+    }
+}
 
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -163,6 +200,38 @@ pub(crate) fn seal(
     .map_err(|e| WanError::Signaling(format!("frame encode: {e}")))
 }
 
+/// Seal a frame into the compact v2 binary envelope:
+/// `[0x02][kind_code: u8][seq: u64 BE][aead_ciphertext]`.
+///
+/// Uses the exact same AES-256-GCM key, counter nonce, and AAD binding as v1
+/// (`{room}:{epoch}:{seq}:{kind}`), eliminating the 2× hex+JSON inflation.
+pub(crate) fn seal_binary(
+    key: &[u8; AEAD_KEY_LEN],
+    room: &str,
+    epoch: u64,
+    seq: u64,
+    kind: &str,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, WanError> {
+    let kind_code = encode_binary_kind(kind)
+        .ok_or_else(|| WanError::Signaling(format!("unsupported binary frame kind: {kind}")))?;
+    if BINARY_HEADER_LEN + plaintext.len() + AEAD_TAG_LEN > MAX_WIRE_FRAME {
+        return Err(WanError::Signaling("binary frame too large".into()));
+    }
+    let ct = aead_seal_raw(
+        key,
+        &frame_nonce(seq),
+        &aad(room, epoch, seq, kind),
+        plaintext,
+    );
+    let mut out = Vec::with_capacity(BINARY_HEADER_LEN + ct.len());
+    out.push(BINARY_FRAME_VERSION);
+    out.push(kind_code);
+    out.extend_from_slice(&seq.to_be_bytes());
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
 pub(crate) fn open(
     key: &[u8; AEAD_KEY_LEN],
     room: &str,
@@ -170,8 +239,31 @@ pub(crate) fn open(
     last_seq: &mut u64,
     wire: &[u8],
 ) -> Result<Option<(String, Vec<u8>)>, WanError> {
-    if wire.len() > MAX_SIGNAL_FRAME * 2 {
+    if wire.len() > MAX_WIRE_FRAME {
         return Err(WanError::Signaling("signalling frame too large".into()));
+    }
+    // Compact binary v2 frame: first byte 0x02 never collides with JSON `{` (0x7b).
+    if wire.first() == Some(&BINARY_FRAME_VERSION) {
+        if wire.len() < BINARY_HEADER_LEN + AEAD_TAG_LEN {
+            return Err(WanError::Signaling(
+                "truncated binary signalling frame".into(),
+            ));
+        }
+        let kind = decode_binary_kind(wire[1])
+            .ok_or_else(|| WanError::Signaling("unsupported binary frame kind".into()))?;
+        let seq = u64::from_be_bytes(wire[2..10].try_into().expect("8-byte seq slice"));
+        if seq <= *last_seq {
+            return Err(WanError::Signaling("replayed signalling frame".into()));
+        }
+        let plaintext = aead_open_raw(
+            key,
+            &frame_nonce(seq),
+            &aad(room, epoch, seq, kind),
+            &wire[BINARY_HEADER_LEN..],
+        )
+        .map_err(|_| WanError::Signaling("candidate frame failed authentication".into()))?;
+        *last_seq = seq;
+        return Ok(Some((kind.to_string(), plaintext)));
     }
     let frame: WireFrame = match serde_json::from_slice(wire) {
         Ok(f) => f,
@@ -427,13 +519,19 @@ impl SignalingClient {
         }
     }
 
+    /// Turn the WSS connection into an ordered byte stream for relay fallback
+    /// using the legacy v1 JSON+hex framing.
+    #[cfg(test)]
+    pub(crate) fn into_relay(self) -> StreamBridge {
+        self.into_relay_with_binary(false)
+    }
+
     /// Turn the WSS connection into an ordered byte stream for relay fallback.
     ///
-    /// WebSocket is already reliable and ordered, so no ARQ is needed here;
-    /// only framing, encryption, chunking and credit release are. An empty
-    /// relay frame is an explicit EOF marker: because the WebSocket preserves
-    /// order, all preceding data has already been delivered when it arrives.
-    pub(crate) fn into_relay(self) -> StreamBridge {
+    /// When `use_binary_v2` is `true`, outbound relay frames use the compact
+    /// v2 binary envelope (`BINARY_RELAY_CHUNK`, ~2× throughput under the same
+    /// message rate cap). Inbound always accepts both v1 JSON+hex and v2 binary.
+    pub(crate) fn into_relay_with_binary(self, use_binary_v2: bool) -> StreamBridge {
         let (bridge, ends) = bridge_pair();
         let Self {
             mut sink,
@@ -445,6 +543,11 @@ impl SignalingClient {
             mut recv_seq,
             server_epoch: _,
         } = self;
+        let chunk_size = if use_binary_v2 {
+            BINARY_RELAY_CHUNK
+        } else {
+            RELAY_CHUNK
+        };
         // Pulled apart so the inbound sender can be dropped on its own: that
         // drop *is* the EOF the reader sees, and it must not take the write
         // half with it.
@@ -454,9 +557,23 @@ impl SignalingClient {
             flow,
         } = ends;
         tokio::spawn(async move {
+            let seal_relay = |seq: u64, payload: &[u8]| -> Result<Vec<u8>, WanError> {
+                if use_binary_v2 {
+                    seal_binary(&key, &room, epoch, seq, "relay", payload)
+                } else {
+                    seal(&key, &room, epoch, seq, "relay", payload).map(String::into_bytes)
+                }
+            };
             let mut inbound = Some(inbound_tx);
             let mut outbound_done = false;
             let mut read_done = false;
+            let mut wake_detector = super::wake::SleepWakeDetector::new();
+            let mut wake_tick = tokio::time::interval(super::wake::WAKE_CHECK_INTERVAL);
+            wake_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            wake_tick.tick().await; // consume immediate first tick
+            let mut last_ping_at = std::time::Instant::now();
+            let mut wake_probe_deadline: Option<tokio::time::Instant> = None;
+
             loop {
                 if outbound_done && read_done {
                     break;
@@ -469,34 +586,34 @@ impl SignalingClient {
                             None => {
                                 outbound_done = true;
                                 send_seq += 1;
-                                let wire = match seal(&key, &room, epoch, send_seq, "relay", &[]) {
+                                let wire = match seal_relay(send_seq, &[]) {
                                     Ok(w) => w,
                                     Err(_) => break,
                                 };
-                                if sink.send(Message::Binary(wire.into_bytes().into())).await.is_err() {
+                                if sink.send(Message::Binary(wire.into())).await.is_err() {
                                     break;
                                 }
                             }
                             Some(bytes) if bytes.is_empty() => {
                                 outbound_done = true;
                                 send_seq += 1;
-                                let wire = match seal(&key, &room, epoch, send_seq, "relay", &[]) {
+                                let wire = match seal_relay(send_seq, &[]) {
                                     Ok(w) => w,
                                     Err(_) => break,
                                 };
-                                if sink.send(Message::Binary(wire.into_bytes().into())).await.is_err() {
+                                if sink.send(Message::Binary(wire.into())).await.is_err() {
                                     break;
                                 }
                             }
                             Some(bytes) => {
                                 let mut sent_all = true;
-                                for chunk in bytes.chunks(RELAY_CHUNK) {
+                                for chunk in bytes.chunks(chunk_size) {
                                     send_seq += 1;
-                                    let wire = match seal(&key, &room, epoch, send_seq, "relay", chunk) {
+                                    let wire = match seal_relay(send_seq, chunk) {
                                         Ok(w) => w,
                                         Err(_) => { sent_all = false; break; }
                                     };
-                                    if sink.send(Message::Binary(wire.into_bytes().into())).await.is_err() {
+                                    if sink.send(Message::Binary(wire.into())).await.is_err() {
                                         sent_all = false;
                                         break;
                                     }
@@ -509,23 +626,36 @@ impl SignalingClient {
                         }
                     }
                     incoming = stream.next(), if !read_done => {
+                        wake_probe_deadline = None;
                         let (kind, pt) = match incoming {
                             Some(Ok(Message::Binary(bytes))) => {
                                 match open(&key, &room, epoch, &mut recv_seq, &bytes) {
                                     Ok(Some(frame)) => frame,
                                     Ok(None) => continue,
-                                    Err(_) => { read_done = true; continue; }
+                                    Err(_) => {
+                                        read_done = true;
+                                        inbound = None;
+                                        continue;
+                                    }
                                 }
                             }
                             Some(Ok(Message::Text(text))) => {
                                 match open(&key, &room, epoch, &mut recv_seq, text.as_bytes()) {
                                     Ok(Some(frame)) => frame,
                                     Ok(None) => continue,
-                                    Err(_) => { read_done = true; continue; }
+                                    Err(_) => {
+                                        read_done = true;
+                                        inbound = None;
+                                        continue;
+                                    }
                                 }
                             }
                             Some(Ok(_)) => continue,
-                            Some(Err(_)) | None => { read_done = true; continue; }
+                            Some(Err(_)) | None => {
+                                read_done = true;
+                                inbound = None;
+                                continue;
+                            }
                         };
                         if kind != "relay" {
                             continue;
@@ -543,6 +673,37 @@ impl SignalingClient {
                         if tx.send(pt).is_err() {
                             break;
                         }
+                    }
+                    _ = wake_tick.tick(), if !read_done => {
+                        let now_wall = std::time::SystemTime::now();
+                        let now_mono = std::time::Instant::now();
+                        if let Some(gap) = wake_detector.check(now_wall, now_mono) {
+                            tracing::info!(
+                                sleep_gap_secs = gap.as_secs(),
+                                "host sleep/wake detected on WAN relay; probing tunnel"
+                            );
+                            last_ping_at = now_mono;
+                            if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                                break;
+                            }
+                            wake_probe_deadline =
+                                Some(tokio::time::Instant::now() + super::wake::WAKE_PROBE_TIMEOUT);
+                        } else if now_mono.saturating_duration_since(last_ping_at)
+                            >= super::wake::WS_PING_INTERVAL
+                        {
+                            last_ping_at = now_mono;
+                            if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    _ = async {
+                        if let Some(deadline) = wake_probe_deadline {
+                            tokio::time::sleep_until(deadline).await;
+                        }
+                    }, if wake_probe_deadline.is_some() => {
+                        tracing::warn!("WAN relay wake probe timed out; tearing down half-open socket");
+                        break;
                     }
                 }
             }
@@ -1023,5 +1184,74 @@ mod tests {
                 "expected InvalidConfig for {bad}, got {err:?}"
             );
         }
+    }
+
+    #[test]
+    fn binary_v2_frames_roundtrip_and_halve_wire_overhead() {
+        let key = signaling_key(b"psk", ROOM, &[1u8; 32], &[2u8; 32]);
+        let payload = vec![0x5au8; BINARY_RELAY_CHUNK];
+        let wire = seal_binary(&key, ROOM, EPOCH, 1, "relay", &payload).unwrap();
+        assert_eq!(wire[0], BINARY_FRAME_VERSION);
+        assert!(
+            wire.len() <= MAX_WIRE_FRAME,
+            "v2 chunk must fit under 32 KiB worker cap: {}",
+            wire.len()
+        );
+        // Same plaintext size compared to v1 JSON+hex overhead (15 KiB fits both).
+        let sample = vec![0x33u8; RELAY_CHUNK];
+        let v1_len = seal(&key, ROOM, EPOCH, 1, "relay", &sample).unwrap().len();
+        let v2_len = seal_binary(&key, ROOM, EPOCH, 1, "relay", &sample)
+            .unwrap()
+            .len();
+        assert!(
+            v2_len * 2 <= v1_len + 128,
+            "v2 ({v2_len}B) should be ~half of v1 ({v1_len}B)"
+        );
+
+        let mut last = 0;
+        let (kind, opened) = open(&key, ROOM, EPOCH, &mut last, &wire).unwrap().unwrap();
+        assert_eq!(kind, "relay");
+        assert_eq!(opened, payload);
+        assert_eq!(last, 1);
+
+        // Replay must be rejected.
+        assert!(open(&key, ROOM, EPOCH, &mut last, &wire).is_err());
+
+        // Tampering with kind, seq, or ciphertext breaks AAD / tag verification.
+        let mut bad_kind = seal_binary(&key, ROOM, EPOCH, 2, "relay", b"hello").unwrap();
+        bad_kind[1] = 0x01; // swap relay -> candidate
+        assert!(open(&key, ROOM, EPOCH, &mut last, &bad_kind).is_err());
+
+        let mut bad_ct = seal_binary(&key, ROOM, EPOCH, 2, "relay", b"hello").unwrap();
+        let tail = bad_ct.len() - 1;
+        bad_ct[tail] ^= 0x01;
+        assert!(open(&key, ROOM, EPOCH, &mut last, &bad_ct).is_err());
+    }
+
+    #[test]
+    fn mixed_v1_and_v2_frames_share_monotonic_sequence_space() {
+        let key = signaling_key(b"psk", ROOM, &[1u8; 32], &[2u8; 32]);
+        let mut last = 0;
+        // Frame 1: v1 JSON+hex
+        let f1 = seal(&key, ROOM, EPOCH, 1, "route", b"{\"direct\":false}").unwrap();
+        let (k1, p1) = open(&key, ROOM, EPOCH, &mut last, f1.as_bytes())
+            .unwrap()
+            .unwrap();
+        assert_eq!(k1, "route");
+        assert_eq!(p1, b"{\"direct\":false}");
+        // Plaintext DO notice in between is ignored without touching last_seq.
+        assert!(
+            open(&key, ROOM, EPOCH, &mut last, br#"{"type":"peer_online"}"#)
+                .unwrap()
+                .is_none()
+        );
+        // Frame 2: v2 binary
+        let f2 = seal_binary(&key, ROOM, EPOCH, 2, "relay", b"chunk").unwrap();
+        let (k2, p2) = open(&key, ROOM, EPOCH, &mut last, &f2).unwrap().unwrap();
+        assert_eq!(k2, "relay");
+        assert_eq!(p2, b"chunk");
+        // Oversized binary payload is rejected.
+        let oversized = vec![0u8; MAX_WIRE_FRAME];
+        assert!(seal_binary(&key, ROOM, EPOCH, 3, "relay", &oversized).is_err());
     }
 }

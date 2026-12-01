@@ -15,12 +15,18 @@
 mod adaptive;
 mod arq;
 mod bridge;
+mod edge;
+pub mod pool;
 mod proxy;
 pub mod route;
 mod signaling;
 mod udp;
+mod wake;
 
-pub use route::{connect_with_policy, ConnectPolicyError, LanDialConfig, RoutePolicy};
+pub use route::{
+    connect_with_overlay_policy, connect_with_policy, ConnectPolicyError, LanDialConfig,
+    OverlayDialConfig, RoutePolicy,
+};
 
 use crate::link::secure::{
     secure_handshake_client, secure_handshake_client_with_remote, secure_handshake_server,
@@ -168,9 +174,15 @@ fn role_for(my_pk: &[u8], peer_pk: &[u8]) -> WanRole {
 struct RouteDecision {
     direct: bool,
     relay: bool,
+    /// Advertises support for compact binary v2 relay frames (defaults to
+    /// `false` when deserialized from an older peer's JSON).
+    #[serde(default)]
+    bin_v2: bool,
 }
 
-/// Open one authenticated rendezvous connection.
+/// Open one authenticated rendezvous connection, failing over deterministically
+/// across comma-separated endpoints in `config.signaling_endpoint` when more
+/// than one endpoint is supplied.
 ///
 /// Extracted so the epoch realignment path below can reconnect with the same
 /// parameters after re-deriving the room, without duplicating the timeout and
@@ -180,18 +192,51 @@ async fn open_signaling(
     room: &str,
     epoch: u64,
 ) -> Result<SignalingClient, WanError> {
-    SignalingClient::connect(SignalParams {
-        endpoint: &config.signaling_endpoint,
-        room,
-        epoch,
-        identity_seed: &config.identity_seed,
-        my_pk: &config.my_public_key,
-        peer_pk: &config.peer_public_key,
-        psk: &config.psk,
-        timeout: Duration::from_millis(config.relay.connection_timeout_ms.max(500)),
-        proxy: config.proxy.as_deref(),
-    })
-    .await
+    let raw_list = pool::parse_endpoint_list(&config.signaling_endpoint);
+    let ordered = if raw_list.len() > 1 {
+        pool::deterministic_endpoint_order(&raw_list, room)
+    } else if raw_list.len() == 1 {
+        raw_list
+    } else {
+        vec![config.signaling_endpoint.clone()]
+    };
+    let timeout = Duration::from_millis(config.relay.connection_timeout_ms.max(500));
+    let mut last_err = None;
+
+    for (idx, endpoint) in ordered.iter().enumerate() {
+        match SignalingClient::connect(SignalParams {
+            endpoint,
+            room,
+            epoch,
+            identity_seed: &config.identity_seed,
+            my_pk: &config.my_public_key,
+            peer_pk: &config.peer_public_key,
+            psk: &config.psk,
+            timeout,
+            proxy: config.proxy.as_deref(),
+        })
+        .await
+        {
+            Ok(client) => return Ok(client),
+            Err(err) => {
+                // Configuration errors are terminal; do not mask them by retrying.
+                if matches!(err, WanError::InvalidConfig(_)) {
+                    return Err(err);
+                }
+                if idx + 1 < ordered.len() {
+                    tracing::warn!(
+                        failed_endpoint = %endpoint,
+                        next_endpoint = %ordered[idx + 1],
+                        error = %err,
+                        "WAN signalling endpoint unreachable; failing over to next pool node"
+                    );
+                }
+                last_err = Some(err);
+            }
+        }
+    }
+
+    Err(last_err.unwrap_or_else(|| WanError::InvalidConfig("signalling endpoint is empty".into())))
 }
 
 /// Whether a room was derived from a given local epoch, allowing a one-window
@@ -416,6 +461,7 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
     let decision = RouteDecision {
         direct: local_direct,
         relay: config.relay.allow_relay,
+        bin_v2: true,
     };
     let wire = serde_json::to_vec(&decision)
         .map_err(|e| WanError::Signaling(format!("route encode: {e}")))?;
@@ -475,7 +521,7 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
 
     // Relay fallback: WebSocket is ordered/reliable, so the bridge needs no
     // ARQ. Payloads stay end-to-end encrypted under the signalling key.
-    let transport = signal.into_relay();
+    let transport = signal.into_relay_with_binary(peer_decision.bin_v2);
     let mut stream = match role {
         WanRole::Initiator => {
             secure_handshake_client(

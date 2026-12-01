@@ -208,6 +208,98 @@ pub fn is_proxy_tun_address(host: &str) -> bool {
     false
 }
 
+/// Check whether an address belongs to a local proxy TUN Fake-IP pool
+/// (`198.18.0.0/15` for IPv4 or RFC 4193 ULA `fc00::/7` for IPv6).
+///
+/// Proxy clients (Clash, Mihomo, Surge, Sing-box) synthesize addresses in these
+/// ranges when intercepting DNS in TUN mode. Unlike real DNS pollution, a
+/// Fake-IP indicates local proxy interception rather than an upstream hijack.
+pub fn is_proxy_fake_ip(host: &str) -> bool {
+    if is_proxy_tun_address(host) {
+        return true;
+    }
+    matches!(get_ipv6_scope(host), Some(Ipv6Scope::UniqueLocal))
+}
+
+/// Check whether an IP address falls within Cloudflare's published edge ranges.
+pub fn is_cloudflare_edge_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let bits = u32::from(v4);
+            const V4_RANGES: &[(u32, u8)] = &[
+                (u32::from_be_bytes([104, 16, 0, 0]), 12),
+                (u32::from_be_bytes([172, 64, 0, 0]), 13),
+                (u32::from_be_bytes([162, 158, 0, 0]), 15),
+                (u32::from_be_bytes([198, 41, 128, 0]), 17),
+                (u32::from_be_bytes([188, 114, 96, 0]), 20),
+                (u32::from_be_bytes([141, 101, 64, 0]), 18),
+                (u32::from_be_bytes([108, 162, 192, 0]), 18),
+                (u32::from_be_bytes([190, 93, 240, 0]), 20),
+                (u32::from_be_bytes([197, 234, 240, 0]), 22),
+                (u32::from_be_bytes([103, 21, 244, 0]), 22),
+                (u32::from_be_bytes([103, 22, 200, 0]), 22),
+                (u32::from_be_bytes([103, 31, 4, 0]), 22),
+                (u32::from_be_bytes([131, 0, 72, 0]), 22),
+                (u32::from_be_bytes([173, 245, 48, 0]), 20),
+            ];
+            V4_RANGES.iter().any(|&(net, prefix)| {
+                let mask = !0u32 << (32 - prefix);
+                (bits & mask) == (net & mask)
+            })
+        }
+        std::net::IpAddr::V6(v6) => {
+            let bits = u128::from(v6);
+            const V6_RANGES: &[(u128, u8)] = &[
+                (0x2606_4700_0000_0000_0000_0000_0000_0000, 32),
+                (0x2803_f800_0000_0000_0000_0000_0000_0000, 32),
+                (0x2400_cb00_0000_0000_0000_0000_0000_0000, 32),
+                (0x2405_b500_0000_0000_0000_0000_0000_0000, 32),
+                (0x2405_8100_0000_0000_0000_0000_0000_0000, 32),
+                (0x2a06_98c0_0000_0000_0000_0000_0000_0000, 29),
+                (0x2c0f_f248_0000_0000_0000_0000_0000_0000, 32),
+            ];
+            V6_RANGES.iter().any(|&(net, prefix)| {
+                let mask = !0u128 << (128 - prefix);
+                (bits & mask) == (net & mask)
+            })
+        }
+    }
+}
+
+/// Check whether a host or IP belongs to Tailscale's overlay mesh
+/// (`100.64.0.0/10` CGNAT IPv4, `fd7a:115c:a1e0::/48` IPv6, or `*.ts.net` MagicDNS).
+pub fn is_tailscale_address(host: &str) -> bool {
+    let clean = strip_scope_id(host).trim().to_ascii_lowercase();
+    if clean.is_empty() {
+        return false;
+    }
+    if clean == "ts.net" || clean.ends_with(".ts.net") {
+        return true;
+    }
+    if let Ok(ipv4) = clean.parse::<Ipv4Addr>() {
+        let [a, b, _, _] = ipv4.octets();
+        return a == 100 && (64..=127).contains(&b);
+    }
+    if let Some(bytes) = parse_ipv6_bytes(&clean) {
+        // fd7a:115c:a1e0::/48
+        return bytes[0..6] == [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0];
+    }
+    false
+}
+
+/// Check whether an address belongs to a cross-network overlay VPN (currently Tailscale)
+/// that remains directly reachable across Wi-Fi and cellular interface changes.
+pub fn is_overlay_address(host: &str) -> bool {
+    is_tailscale_address(host)
+}
+
+/// Check whether an address is reachable **only** on the local physical LAN,
+/// explicitly excluding cross-network overlay addresses (e.g. Tailscale) that
+/// stay reachable on cellular networks.
+pub fn is_lan_only_address(peer_address: &str, local_addresses: &[&str]) -> bool {
+    !is_overlay_address(peer_address) && is_lan_address(peer_address, local_addresses)
+}
+
 /// High-accuracy LAN peer determination.
 ///
 /// Returns true if either:
@@ -289,6 +381,25 @@ mod tests {
     }
 
     #[test]
+    fn test_is_proxy_fake_ip_and_cloudflare_edge_ip() {
+        assert!(is_proxy_fake_ip("198.18.0.42"));
+        assert!(is_proxy_fake_ip("fdfe:dcba:9876::1"));
+        assert!(is_proxy_fake_ip("fc00::1"));
+        assert!(!is_proxy_fake_ip("104.21.1.1"));
+        assert!(!is_proxy_fake_ip("2606:4700::1"));
+
+        assert!(is_cloudflare_edge_ip("104.21.1.1".parse().unwrap()));
+        assert!(is_cloudflare_edge_ip("172.67.75.1".parse().unwrap()));
+        assert!(is_cloudflare_edge_ip("162.158.0.1".parse().unwrap()));
+        assert!(is_cloudflare_edge_ip("162.159.131.182".parse().unwrap()));
+        assert!(is_cloudflare_edge_ip("198.41.128.1".parse().unwrap()));
+        assert!(is_cloudflare_edge_ip("2606:4700::6815:1".parse().unwrap()));
+        // Typical DNS-polluted non-Cloudflare IP
+        assert!(!is_cloudflare_edge_ip("103.73.220.188".parse().unwrap()));
+        assert!(!is_cloudflare_edge_ip("198.18.0.1".parse().unwrap()));
+    }
+
+    #[test]
     fn test_is_lan_address_with_broadband_gua() {
         let local_addrs = vec!["192.168.1.100", "2408:8248:2020:cb44:1:2:3:4"];
         // Private IPv4 peer
@@ -299,5 +410,29 @@ mod tests {
         assert!(!is_lan_address("2408:8248:2020:cb45:5:6:7:8", &local_addrs));
         // Random public IPv4
         assert!(!is_lan_address("114.114.114.114", &local_addrs));
+    }
+
+    #[test]
+    fn test_overlay_and_lan_only_classification() {
+        assert!(is_tailscale_address("100.64.0.1"));
+        assert!(is_tailscale_address("100.127.255.254"));
+        assert!(!is_tailscale_address("100.63.0.1"));
+        assert!(!is_tailscale_address("100.128.0.1"));
+        assert!(is_tailscale_address("fd7a:115c:a1e0::1"));
+        assert!(is_tailscale_address("[fd7a:115c:a1e0::ab12]"));
+        assert!(is_tailscale_address("macbook.tail1234.ts.net"));
+        assert!(!is_tailscale_address("fd12:3456::1"));
+
+        let local_addrs = vec!["192.168.1.100", "2408:8248:2020:cb44:1:2:3:4"];
+        // Physical LAN stays LAN-only.
+        assert!(is_lan_only_address("192.168.1.105", &local_addrs));
+        assert!(is_lan_only_address(
+            "2408:8248:2020:cb44:5:6:7:8",
+            &local_addrs
+        ));
+        // Tailscale IPv6 ULA is NOT LAN-only (reachable on cellular too).
+        assert!(is_overlay_address("fd7a:115c:a1e0::1"));
+        assert!(!is_lan_only_address("fd7a:115c:a1e0::1", &local_addrs));
+        assert!(!is_lan_only_address("100.100.10.5", &local_addrs));
     }
 }

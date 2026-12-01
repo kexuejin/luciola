@@ -85,6 +85,62 @@ pub fn is_virtual_interface_name(name: &str) -> bool {
         .any(|&pattern| lower.contains(pattern))
 }
 
+/// Check if interface name corresponds to a cross-network overlay VPN adapter
+/// (Tailscale, ZeroTier, EasyTier, WireGuard).
+///
+/// These interfaces are excluded from physical LAN broadcast discovery, but
+/// their addresses can be collected separately via [`collect_overlay_addresses`]
+/// for direct cross-network dialing without touching a relay.
+pub fn is_overlay_interface_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let overlay_patterns = ["tailscale", "zerotier", "easytier", "et_", "wireguard"];
+    lower.starts_with("wg")
+        || overlay_patterns
+            .iter()
+            .any(|&pattern| lower.contains(pattern))
+}
+
+/// Collect direct-dialable IPv4/IPv6 addresses belonging to cross-network
+/// overlay VPNs (Tailscale, ZeroTier, EasyTier, WireGuard).
+///
+/// Recognises both named overlay adapters and macOS `utun*` interfaces carrying
+/// Tailscale CGNAT (`100.64.0.0/10`) or ULA (`fd7a:115c:a1e0::/48`) addresses.
+pub fn collect_overlay_addresses() -> Result<Vec<String>, NetError> {
+    let ifaces = NetworkInterface::show().map_err(|e| NetError::QueryFailed(e.to_string()))?;
+    let mut out = Vec::new();
+    for iface in ifaces {
+        let by_name = is_overlay_interface_name(&iface.name);
+        for addr in iface.addr {
+            let ip_str = match addr {
+                Addr::V4(v4) => {
+                    let ip = v4.ip;
+                    if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
+                        continue;
+                    }
+                    ip.to_string()
+                }
+                Addr::V6(v6) => {
+                    let ip = v6.ip;
+                    if ip.is_loopback()
+                        || ip.is_unspecified()
+                        || matches!(get_ipv6_scope(&ip.to_string()), Some(Ipv6Scope::LinkLocal))
+                    {
+                        continue;
+                    }
+                    ip.to_string()
+                }
+            };
+            if is_proxy_tun_address(&ip_str) {
+                continue;
+            }
+            if (by_name || luciola_ip::is_overlay_address(&ip_str)) && !out.contains(&ip_str) {
+                out.push(ip_str);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Check if interface name looks like a real physical network interface
 /// (Wi-Fi, Ethernet, WLAN).
 pub fn is_physical_interface_name(name: &str) -> bool {

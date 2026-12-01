@@ -356,9 +356,7 @@ pub(super) async fn open_socket(
 ) -> Result<TcpStream, WanError> {
     match proxy {
         Some(p) => connect_via_proxy(p, host, port).await,
-        None => TcpStream::connect((host, port))
-            .await
-            .map_err(|e| WanError::Signaling(format!("rendezvous connect failed: {e}"))),
+        None => super::edge::connect_direct_edge(host, port).await,
     }
 }
 

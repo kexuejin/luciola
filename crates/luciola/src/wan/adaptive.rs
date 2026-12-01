@@ -33,7 +33,9 @@
 
 use super::arq::AimdWindow;
 use super::bridge::{bridge_pair, BridgeEnds, StreamBridge};
-use super::signaling::{seal, to_hex, SignalingClient, RELAY_CHUNK};
+use super::signaling::{
+    seal, seal_binary, to_hex, SignalingClient, BINARY_RELAY_CHUNK, RELAY_CHUNK,
+};
 use super::udp::{
     build_packet, parse_packet, punch, ACK_EVERY, DUP_ACK_FAST_RETRANSMIT, KIND_ACK, KIND_CLOSE,
     KIND_DATA, KIND_PUNCH, MAX_OOO_PACKETS, MAX_PAYLOAD,
@@ -295,8 +297,9 @@ async fn discover_and_punch(
     }
 }
 
-/// Encrypt one signalling frame and write it. Returns `false` if the WebSocket
-/// is gone, which is fatal for the driver.
+/// Encrypt one signalling frame and write it in v1 JSON+hex format (safe for
+/// interoperability with older v1 peers). Returns `false` if the WebSocket is
+/// gone, which is fatal for the driver.
 async fn send_frame<S>(
     sink: &mut S,
     key: &[u8; AEAD_KEY_LEN],
@@ -309,13 +312,38 @@ async fn send_frame<S>(
 where
     S: futures_util::Sink<Message> + Unpin,
 {
+    send_frame_with_format(sink, key, room, epoch, seq, kind, plaintext, false).await
+}
+
+/// Encrypt one signalling frame using v2 compact binary when `use_binary_v2`
+/// has been negotiated with the peer, or v1 JSON+hex otherwise.
+#[allow(clippy::too_many_arguments)]
+async fn send_frame_with_format<S>(
+    sink: &mut S,
+    key: &[u8; AEAD_KEY_LEN],
+    room: &str,
+    epoch: u64,
+    seq: &mut u64,
+    kind: &str,
+    plaintext: &[u8],
+    use_binary_v2: bool,
+) -> bool
+where
+    S: futures_util::Sink<Message> + Unpin,
+{
     *seq += 1;
-    let Ok(wire) = seal(key, room, epoch, *seq, kind, plaintext) else {
-        return false;
+    let wire = if use_binary_v2 {
+        match seal_binary(key, room, epoch, *seq, kind, plaintext) {
+            Ok(w) => w,
+            Err(_) => return false,
+        }
+    } else {
+        match seal(key, room, epoch, *seq, kind, plaintext) {
+            Ok(w) => w.into_bytes(),
+            Err(_) => return false,
+        }
     };
-    sink.send(Message::Binary(wire.into_bytes().into()))
-        .await
-        .is_ok()
+    sink.send(Message::Binary(wire.into())).await.is_ok()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -383,8 +411,21 @@ async fn run_progressive(
 
     let mut udp_tick = interval(RETRANSMIT_INTERVAL);
     udp_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut wake_detector = super::wake::SleepWakeDetector::new();
+    let mut wake_tick = interval(super::wake::WAKE_CHECK_INTERVAL);
+    wake_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    wake_tick.tick().await;
+    let mut last_ws_ping_at = std::time::Instant::now();
+    let mut ws_wake_probe_deadline: Option<Instant> = None;
     let mut udp_buf = vec![0u8; 65536];
     let mut relay_pace = RelayPacer::new();
+    // Negotiate compact binary v2 relay frames without breaking deployed v1
+    // peers: v1 peers silently ignore the unknown `"cap_v2"` kind, while v2
+    // peers flip `peer_supports_v2 = true` and double relay chunk capacity.
+    let mut peer_supports_v2 = false;
+    if !send_frame(&mut sink, &key, &room, epoch, &mut send_seq, "cap_v2", &[]).await {
+        ws_open = false;
+    }
 
     loop {
         stats.ticks.fetch_add(1, Ordering::Relaxed);
@@ -472,9 +513,25 @@ async fn run_progressive(
                             }
                         } else if relay_write_open {
                             let mut ok = true;
-                            for chunk in bytes.chunks(RELAY_CHUNK) {
+                            let chunk_size = if peer_supports_v2 {
+                                BINARY_RELAY_CHUNK
+                            } else {
+                                RELAY_CHUNK
+                            };
+                            for chunk in bytes.chunks(chunk_size) {
                                 relay_pace.wait().await;
-                                if !send_frame(&mut sink, &key, &room, epoch, &mut send_seq, "relay", chunk).await {
+                                if !send_frame_with_format(
+                                    &mut sink,
+                                    &key,
+                                    &room,
+                                    epoch,
+                                    &mut send_seq,
+                                    "relay",
+                                    chunk,
+                                    peer_supports_v2,
+                                )
+                                .await
+                                {
                                     ok = false;
                                     break;
                                 }
@@ -495,6 +552,7 @@ async fn run_progressive(
 
             // Signalling and relay frames from the peer.
             incoming_ws = stream.next(), if ws_open => {
+                ws_wake_probe_deadline = None;
                 let raw = match incoming_ws {
                     Some(Ok(Message::Binary(b))) => b.to_vec(),
                     Some(Ok(Message::Text(t))) => t.as_bytes().to_vec(),
@@ -503,11 +561,18 @@ async fn run_progressive(
                     // again immediately, which would spin this loop at 100% CPU.
                     None | Some(Err(_)) => {
                         ws_open = false;
+                        if !direct_read {
+                            peer_eof = true;
+                            inbound_tx = None;
+                        }
                         continue;
                     }
                 };
                 match super::signaling::open(&key, &room, epoch, &mut recv_seq, &raw) {
                     Ok(Some((kind, pt))) => match kind.as_str() {
+                        "cap_v2" => {
+                            peer_supports_v2 = true;
+                        }
                         "relay" => {
                             if pt.is_empty() {
                                 peer_eof = true;
@@ -778,6 +843,45 @@ async fn run_progressive(
                             retransmit_every = (retransmit_every * 2).min(64);
                         }
                     }
+                }
+            }
+
+            _ = wake_tick.tick(), if ws_open && !direct_read => {
+                let now_wall = std::time::SystemTime::now();
+                let now_mono = std::time::Instant::now();
+                if let Some(gap) = wake_detector.check(now_wall, now_mono) {
+                    tracing::info!(
+                        sleep_gap_secs = gap.as_secs(),
+                        "host sleep/wake detected on progressive relay; probing tunnel"
+                    );
+                    last_ws_ping_at = now_mono;
+                    if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                        ws_open = false;
+                        continue;
+                    }
+                    ws_wake_probe_deadline = Some(Instant::now() + super::wake::WAKE_PROBE_TIMEOUT);
+                } else if now_mono.saturating_duration_since(last_ws_ping_at)
+                    >= super::wake::WS_PING_INTERVAL
+                {
+                    last_ws_ping_at = now_mono;
+                    if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                        ws_open = false;
+                    }
+                }
+            }
+
+            _ = async {
+                if let Some(deadline) = ws_wake_probe_deadline {
+                    tokio::time::sleep_until(deadline).await;
+                }
+            }, if ws_open && !direct_read && ws_wake_probe_deadline.is_some() => {
+                tracing::warn!("progressive relay wake probe timed out; tearing down half-open WS");
+                ws_open = false;
+                ws_wake_probe_deadline = None;
+                peer_eof = true;
+                inbound_tx = None;
+                if !direct_write {
+                    break;
                 }
             }
         }
