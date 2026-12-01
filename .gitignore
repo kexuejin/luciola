@@ -33,3 +33,6 @@ release.env
 
 # Staged desktop-native release assets (binaries; produced by scripts/publish-desktop-native.sh)
 /dist/
+
+# Private design/plan notes (see AGENTS.md §7: not part of the repository history)
+docs/plans/

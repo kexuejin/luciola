@@ -79,37 +79,50 @@ implementation("io.github.kexuejin:luciola:0.10.0") // AAR 内嵌 arm64 .so;JVM/
 ```
 
 ```toml
-# Rust —— crates.io(七个 crate 均为 0.10.0)
-luciola = "0.10.0"        # 引擎、安全信道、信任原语
-luciola-tunnel = "0.10.0" # mux v2 转发(见下文隧道小节)
-# CLI:cargo install luciola-cli
+# Rust —— crates.io(七个 crate 均为 0.13.1)
+luciola = "0.13.1"        # 引擎、安全信道、信任原语
+luciola-tunnel = "0.13.1" # mux v2 转发(见下文隧道小节)
+# CLI:cargo install luciola-cli --version 0.13.1
 ```
 
 - **Node.js** —— `@luciola/core` 未发布 npm;请从源码构建 `bindings/luciola-node`(见 [Node.js](#nodejs--electron))。
 
-> **本地验证构建(未公开发布)。** `0.11.0-local.1` 带 WAN/STUN 改动,**只**存在于
-> `~/.m2`,由 `scripts/publish-maven-local.sh` 产出;Maven Central 与 crates.io 上都没有。
-> WAN 数据面现已在 **Rust 核心**实现(`luciola::wan::connect_wan`:加密 WSS 会合、
-> UDP 打洞 + 可靠有序 ARQ、显式开启的加密中继兜底),并加了渐进式中继→直连热迁移、
-> RFC 5780 NAT 诊断、断点续传 checkpoint、AIMD 拥塞窗口、可选的 USB ADB 通路,
-> 以及 `wss://` 信令的原生 HTTP CONNECT 代理支持(`HTTPS_PROXY` / `NO_PROXY`,
-> Rust 侧还可用 `WanConfig::proxy`)。
-> 上述数据面能力**仅在 Rust 核心 + CLI 层可用**:uniffi(KMP/Swift)与 Node 绑定面
-> 只暴露 `connectWan` / `WanChannel`(建连、通道类型、关闭),不含 WAN 数据面与文件传输。
-> 验证层级是单元测试 / 回环集成测试,加上已部署的 **staging** 信令 Worker
-> (现已通过原生代理直连 `wss://`),**不是**真实网络。真实 NAT 现场测试、production 部署、移动端后台常驻、外部审计
-> **均未完成**。真实 NAT 矩阵已备好[现场操作清单](docs/field-test-record.md),但尚无任何
-> 跨网络的成对记录;production 部署清单见[信令 Worker README](deploy/cloudflare-signaling/README.md),
-> 但 **production 仍未部署**。
-> 见 [CHANGELOG.md](CHANGELOG.md) 的 Unreleased 小节与 [SECURITY.md](SECURITY.md) 的 WAN 小节。
-> 仅在专门的验证工程里把 `mavenLocal()` 放在最前,并锁定
-> `io.github.kexuejin:luciola:0.11.0-local.1`;这个独立版本号不会遮蔽已发布的
-> `0.10.0`。**该坐标已于 2026-11-13 用同一版本号重新发布四次**(最近一次 12:21,
-> 在原生 CONNECT 代理支持与 rustls provider 修复之后),早前解析过的验证工程需要加
-> `--refresh-dependencies` 刷新,否则 Gradle 缓存里的旧 AAR 会静默保留旧引擎。
-> 验证结束后移除本地仓库与该覆盖。
+> **0.13.1(2026-12-01),以下状态均对注册表核对过而非假设。** crates.io 七个 crate
+> 均回答 `0.13.1`,`cargo install luciola-cli --version 0.13.1` 从零装成功、
+> `luciola-cli` 可执行。iOS xcframework 以 `LuciolaUniFFI-0.13.1.zip`
+> (34,657,804 B,sha256 `478268d5…ddb09fa9`)挂在本 tag 的 release 上;桌面的三份原生库
+> (`libluciola_uniffi.dylib` / `.so` / `luciola_uniffi.dll` + 合并后的 `SHA256SUMS`)
+> 也从 `v0.13.1` 起才有——`v0.11.0`/`v0.12.0`/`v0.13.0` 都没有。资产按**文件名平铺**挂着,
+> 不是 `v<tag>/<平台>/` 前缀,下载命令见
+> [docs/DESKTOP-NATIVE-RELEASE.md](docs/DESKTOP-NATIVE-RELEASE.md)。
+> **Maven Central 仍是 0.11.0,且到 2027-01-01 之前不可能更新。** 0.12.0 / 0.13.0 / 0.13.1
+> 三次上传都被 Portal 接收、再被组织的「月度发布体积配额」拦下,重试于
+> 2026-12-01T00:03Z 提交(deployment `89859ec8…`)后提示变成 **“Usage resets
+> 2027-01-01”**——等来的月度重置并没有放开配额。Kotlin/JVM 消费者在此之前只有两条路:
+> 本地发布(`scripts/publish-maven-local.sh` 产出 0.13.1,在一次性验证工程里用
+> `mavenLocal()`),或继续用已发布的 `0.11.0`。不要文档化任何 Central 上的
+> `0.12.x`/`0.13.x` 坐标。
+>
+> **0.13.1 修的是 Windows 上的 panic,不是行为变更。** 在 `debug-assertions` 打开的
+> Windows 构建里,`0.13.0` 建立双栈 WAN UDP socket 时会 panic(socket2 0.5.x 用
+> `getsockopt::<c_int>` 读 `IPV6_V6ONLY`,而 Winsock 用 1 字节 optlen 回报,触发
+> socket2 内部的 `debug_assert_eq!`)。release 构建不受影响,所以 0.13.0 仍在 crates.io
+> 上可用;Windows 上调试构建请用 `0.13.1`。现在这个性质**按行为验证**(占住 `[::]:port`
+> 后 `0.0.0.0:port` 必须绑定失败),不再回读任何选项;确认证据是 `windows-latest`
+> 的 CI 变绿(run 46533607204)。
+>
+> **WAN 数据面到 0.13.x 的位置:** 加密 WSS 会合、UDP 打洞 + 可靠有序 ARQ、显式开启的
+> 加密中继兜底、渐进式中继→直连迁移、RFC 5780 NAT 诊断、断点续传、AIMD 拥塞窗口、
+> 可选 USB ADB 通路,以及 `wss://` 信令的原生 HTTP CONNECT 代理(`HTTPS_PROXY` /
+> `NO_PROXY`,Rust 侧还可用 `WanConfig::proxy`)。自 0.12.0 起 uniffi(KMP/Swift)与 Node
+> 绑定面也带上了 WAN 消息数据面、文件传输与隧道会话;0.13.0 又加了阻塞式双工字节流
+> `connectWanStream` / `WanDataStream`(仅 uniffi 面,Node 没有)。
+> **验证层级**:单元测试 / 回环集成 / 已部署的 staging 信令 Worker,**不是**真实 NAT;
+> 真实 NAT 矩阵的[现场操作清单](docs/field-test-record.md)已备好但**成对跨网络记录仍为零**;
+> 移动端后台常驻、外部审计**均未完成**。只有部署在 production 的信令 Worker
+> (`0.11.0-wan.1`)是实际在跑的。
 
-> **0.10.0**(2026-11-05 发布),以下状态均对注册表核对过而非假设:crates.io 七个 crate 均回答 `0.10.0`;Maven Central 的 `0.10.0` 部署已 PUBLISHED,repo1 上根 Gradle module 元数据、`luciola-android` AAR、`luciola-jvm` 与两个 iOS klib 全部 200;iOS `LuciolaUniFFI-0.10.0.zip`(28,882,594 B,sha256 `3b95e3f6…cebf75`)挂在本 tag 的 release 资产上。本版带结构化错误码(`ErrorCode`/`ErrorInfo`)与 transfer CLI;破坏性变更(全部公开错误枚举 `#[non_exhaustive]`、Node discovery error 事件字段拆分)**必须重生成绑定**,见 [docs/UPGRADING.md](docs/UPGRADING.md)。
+> **0.13.0 线(2026-12-01)。** 0.13.0 是 0.12.0 加「引擎级双工 WAN 字节流 + 双栈打洞 + RFC 5780 服务器失联切换」;它的公开错误枚举多了 `WanFfiError::Timeout`,Kotlin/Swift 里穷举 `WanFfiError` 的代码必须补分支,**必须重新生成绑定**(旧绑定配新原生库会在内嵌 metadata 校验和上失败),见 [docs/UPGRADING.md](docs/UPGRADING.md) §0.13.x。更早的 0.10.0(2026-11-05)带结构化错误码(`ErrorCode`/`ErrorInfo`)与 transfer CLI。
 
 ### CLI(一条命令诊断你的局域网)
 

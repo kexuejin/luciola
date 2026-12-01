@@ -56,11 +56,24 @@ working copy is forbidden by the repository release checklist.
 Download by tag, then verify:
 
 ```bash
-TAG=v0.11.0
+TAG=v0.13.1
 PLATFORM=macos   # linux | windows
-gh release download "$TAG" --pattern "$TAG/$PLATFORM/*" --pattern "$TAG/SHA256SUMS" --dir native-cache
-# verify: sha256 in SHA256SUMS must equal the downloaded file's hash
+case "$PLATFORM" in
+  macos)   LIB=libluciola_uniffi.dylib ;;
+  linux)   LIB=libluciola_uniffi.so ;;
+  windows) LIB=luciola_uniffi.dll ;;
+esac
+gh release download "$TAG" --pattern "$LIB" --pattern SHA256SUMS --dir native-cache
+# verify: the sha256 on the PLATFORM line of SHA256SUMS must equal the file's hash
+shasum -a 256 "native-cache/$LIB"
 ```
+
+Assets are attached **flat** (by basename, e.g. `libluciola_uniffi.dylib` at the
+release root), not under a `v<tag>/<platform>/` prefix — that prefix exists only
+inside the build artifact, for the merge step. A `--pattern "$TAG/$PLATFORM/*"`
+download therefore matches nothing and silently leaves an empty cache; use the
+basenames above. The manifest's 5th column (`macos/libluciola_uniffi.dylib`) is
+the staging path, not the release asset name.
 
 The teahouse consumer resolves `native-cache/<version>/<platform>/` before
 falling back to a local `cargo-target`, and re-verifies the sha256 at build time.
@@ -74,10 +87,24 @@ the 85-entry UniFFI check are complementary, not interchangeable:
 Both must pass. A sha256-valid library built for the wrong uniffi version still
 crashes at startup.
 
-## Known gap in 0.11.0
+## Release history
 
-The published `v0.11.0` release contains crates, Maven artifacts and the iOS
-xcframework, but **no desktop native library**. This pipeline adds the missing
-production path; assets appear on the first version tag pushed after it lands.
-Until then, desktop consumers must either use a newer tagged release or stage a
-local build as an explicitly-labelled offline fallback.
+- **`v0.11.0`, `v0.12.0`, `v0.13.0` — no desktop assets.** The pipeline existed
+  but never attached anything, and the failure looked like a transport problem
+  (`gh release upload` → `HTTP 400: Bad Content-Length`) rather than a collision:
+  every matrix runner wrote its manifest to the same path
+  (`v<ver>/SHA256SUMS`), so `download-artifact` with `merge-multiple: true`
+  collapsed three files onto one and the merge step produced a zero-byte
+  manifest. Fixed in `fix(ci): keep each platform's sha256 manifest beside its
+  library and fail on an empty merge` (0.13.1), which also moved the manifest to
+  `v<ver>/<platform>/SHA256SUMS` and made the merge abort on an empty result, on
+  a line count other than three, or on any platform set other than
+  `linux macos windows`.
+- **`v0.13.1` — assets present.** `libluciola_uniffi.dylib` (8,399,376 B, sha256
+  `9e36389ab98feca8a85f81cf54ae71566aaa351543152c0e4e224c4922d8e934`),
+  `libluciola_uniffi.so` (10,054,920 B,
+  `506d3057bb1bb9e13fb5a9925b991c36cf12ede98f3598865203b6c2541970e6`),
+  `luciola_uniffi.dll` (8,403,456 B,
+  `b5af05b6e28655c7ad27b2610cf5e62c16e0ade628b7138a4b2c1cb66911c108`) and the
+  3-line merged `SHA256SUMS`, alongside `LuciolaUniFFI-0.13.1.zip`. Verified by
+  downloading the published files back and re-hashing them against the manifest.

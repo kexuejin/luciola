@@ -12,35 +12,46 @@ Entries are newest-first. Short hashes in parentheses are the commits that carry
 change, taken from the repository history; where one change needed several commits the
 primary one is cited.
 
-> **Release state (checked 2026-12-01).** The source tree and all four version
-> homes are at **0.13.1 (unreleased)** (workspace `Cargo.toml`, path-dep
-> requirements, KMP `version`, npm `version`). The latest published state is:
+> **Release state (checked 2026-12-01, after the 0.13.1 publish).** All four
+> version homes are at **0.13.1**, and 0.13.1 is what the registries carry:
 >
-> - **crates.io — 0.13.0 published and verified.** All seven crates
+> - **crates.io — 0.13.1 published and verified.** All seven crates
 >   (`luciola`, `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
->   `luciola-tunnel`, `luciola-cli`) answer `0.13.0` from the registry API.
->   `0.13.0` is *usable*, but it carries the Windows debug-build panic described
->   below; `0.13.1` is the first version that should be handed to a Windows
->   consumer that builds with `debug-assertions` on.
-> - **mavenLocal — 0.13.0 published**, superseded by `0.13.1` (local dev only;
->   never add `mavenLocal()` to a packaged consumer).
-> - **Maven Central — 0.11.0 latest.** The `0.13.0` upload was accepted by the
->   Portal (`3ac95c30-a0d9-41db-85c9-cb932c8c4477`) and then went `FAILED` with
->   the same org monthly release-size quota message; the quota resets on
->   2026-12-01. Do not document a Central `0.12.x`/`0.13.x` coordinate as
->   available until `repo1` answers it.
-> - **iOS — 0.13.0 xcframework built locally.** `LuciolaUniFFI-0.13.0.zip`
->   (34,482,107 bytes) with sha256
->   `6674bda3f4e1739c9e021450b5d165a61a6e0f8a066cf271ef5a4611a281bc70`; the
->   `v0.13.0` release was created but its asset upload failed, see below.
-> - **Desktop native libraries — still missing from the release page.** The
->   `v0.13.0` "Desktop native release assets" run built all three platforms and
->   then failed on upload (`HTTP 400: Bad Content-Length`, an empty merged
->   manifest). Fixed here; assets appear on the next tag.
+>   `luciola-tunnel`, `luciola-cli`) answer `0.13.1` from the registry API, and the
+>   `luciola-0.13.1.crate` tarball was unpacked and inspected: it contains the
+>   behavioural dual-stack probe and no `only_v6()` read-back. `cargo install
+>   luciola-cli --version 0.13.1` builds from the registry and runs. `0.13.0`
+>   remains installable but panics on Windows in any build with
+>   `debug-assertions`.
+> - **mavenLocal — 0.13.1.** All five modules; the AAR's
+>   `jni/arm64-v8a/libluciola_uniffi.so` has sha256
+>   `b631670f4967eba5b7cc224f7ee4feacacec5ca188c5a0864aefdaaf47fd0cd2` (0.13.0
+>   was `cbdf6f34…`). Local dev only — never add `mavenLocal()` to a consumer.
+> - **Maven Central — still 0.11.0, and now blocked for the rest of 2026.** The
+>   0.13.1 upload (`89859ec8-fca2-436a-8c36-1044b0f7e774`, submitted
+>   2026-12-01T00:03:50Z) was accepted and then went `FAILED` with the org
+>   release-size quota again, and after the month boundary the message now reads
+>   **"Usage resets 2027-01-01"** — the earlier notices said 2026-12-01, so the
+>   reset that was waited for did not free the quota. Treat Central as unavailable
+>   until that date: Kotlin/JVM consumers in the meantime use
+>   `mavenLocal()` + `scripts/publish-maven-local.sh` (0.13.1) or pin the
+>   published `0.11.0`. Do not document a Central `0.12.x`/`0.13.x` coordinate as
+>   available.
+> - **iOS — `LuciolaUniFFI-0.13.1.zip`** (34,657,804 B, sha256
+>   `478268d5132d7d5a9d4791713d430a87bf4e8d67946d629bd6c81ff9ddb09fa9`) is
+>   attached to tag `v0.13.1`, which also carries the 0.13.1 release notes. The
+>   `v0.13.0` release exists but has **no** assets (its upload failed on the
+>   release-asset bug fixed here).
+> - **Desktop native libraries — present from `v0.13.1` only.**
+>   `libluciola_uniffi.dylib` (8,399,376 B, sha256 `9e36389a…2d8e934`),
+>   `libluciola_uniffi.so` (10,054,920 B, `506d3057…541970e6`),
+>   `luciola_uniffi.dll` (8,403,456 B, `b5af05b6…66911c108`) and the 3-line merged
+>   `SHA256SUMS`, all downloaded back and re-hashed against that manifest. Assets
+>   are flat by basename. `v0.11.0`, `v0.12.0` and `v0.13.0` have none.
 > - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
 >   Node, build `bindings/luciola-node` from source.
 
-## [0.13.1] - Unreleased
+## [0.13.1] - 2026-12-01
 
 ### Fixed
 - **Windows: `bind_wan_udp_socket` panicked in every debug build.** The dual-stack

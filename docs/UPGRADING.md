@@ -3,6 +3,26 @@
 Breaking changes and behavioural shifts between published versions, from the
 consumer's point of view. For what each release added, see [CHANGELOG.md](../CHANGELOG.md).
 
+## 0.13.x
+
+1. **The uniffi (KMP/Swift) surface gained a blocking duplex stream.**
+   `connectWanStream` / `WanDataStream` (read / write / close, bounded buffers)
+   and a new `WanFfiError::Timeout` variant exist as of `0.13.0`; the Node
+   surface does not have them. Kotlin and Swift callers that match exhaustively
+   on `WanFfiError` must handle `Timeout`. **Regenerate the bindings** —
+   `0.13.0` and `0.13.1` native libraries fail the embedded metadata checksum
+   against `0.12.x` bindings.
+2. **`0.13.1` fixes a Windows-only panic, not a behaviour change.** On Windows
+   in any build with `debug-assertions` enabled, `0.13.0` panicked while creating
+   its dual-stack WAN UDP socket (`assertion left == right failed` inside
+   socket2). Release binaries were unaffected. If your dependency graph resolves
+   `luciola` to `0.13.0` and you build in debug on Windows, move to `0.13.1`;
+   nothing else changes and no source edit is required.
+3. **Desktop native libraries start shipping at `0.13.1`.** `v0.11.0`–`v0.13.0`
+   had no `libluciola_uniffi.{dylib,so,dll}` on the release page; `v0.13.1`
+   carries all three with a merged `SHA256SUMS`. They are attached flat by
+   basename, not under a `v<tag>/<platform>/` prefix.
+
 ## 0.11.0
 
 1. **WAN is a new, opt-in path, not a LAN replacement.** `connect_wan` refuses

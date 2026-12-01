@@ -69,19 +69,27 @@ node server.js       # then open http://localhost:3000
 
 ## Quick Start
 
-> **0.13.1 source-tree state.** The source tree is at `0.13.1`, which is `0.13.0`
-> plus the Windows debug-build fix described in [CHANGELOG.md](CHANGELOG.md)
-> §0.13.1. `0.13.0` **is published** on crates.io (all seven crates, plus the iOS
-> xcframework built from it); `0.13.1` is the version to prefer on Windows, where
-> `0.13.0` panics in any build with `debug-assertions` enabled. On top of the
-> `0.12.0` line (WAN message data plane, file-transfer driver, multi-peer hub,
-> explicit route policy, standalone WAN tunnel), the `0.13.x` line adds the
-> blocking bounded duplex byte stream `connect_wan_stream` / `WanDataStream` and
-> `WanFfiError::Timeout` to the **uniffi (KMP / Swift)** surface, plus ±1-window
-> rendezvous epoch realignment in `luciola::wan::connect_wan`. The latest **Maven
-> Central** coordinate is still `0.11.0` (**publication is blocked** by the org's
-> monthly release-size quota, which resets 2026-12-01). `@luciola/core` is still
-> source-only on npm. See [CHANGELOG.md](CHANGELOG.md) §0.13.1.
+> **Released 0.13.1 (2026-12-01).** All seven crates are on crates.io at `0.13.1`
+> and the iOS xcframework plus the three desktop native libraries are attached to
+> tag `v0.13.1`. `0.13.1` is `0.13.0` plus one Windows-only fix: a build with
+> `debug-assertions` panicked while creating the dual-stack WAN UDP socket, while
+> release binaries were fine. On top of the `0.12.0` line (WAN message data plane,
+> file-transfer driver, multi-peer hub, explicit route policy, standalone WAN
+> tunnel), the `0.13.x` line adds the blocking bounded duplex byte stream
+> `connect_wan_stream` / `WanDataStream` and `WanFfiError::Timeout` to the
+> **uniffi (KMP / Swift)** surface, plus ±1-window rendezvous epoch realignment in
+> `luciola::wan::connect_wan`. Kotlin/Swift callers that match `WanFfiError`
+> exhaustively must handle `Timeout`, and bindings must be regenerated — see
+> [docs/UPGRADING.md](docs/UPGRADING.md) §0.13.x.
+>
+> **Maven Central still serves `0.11.0`, and cannot serve anything new until
+> 2027-01-01**: the `0.12.0`, `0.13.0` and `0.13.1` uploads were all accepted by
+> the Portal and then blocked by the organization's monthly release-size quota,
+> whose reset the API now reports as 2027-01-01. For Kotlin/JVM in the meantime,
+> publish locally (`scripts/publish-maven-local.sh`, which produces `0.13.1`) and
+> use `mavenLocal()` in a throwaway verification project, or stay on the published
+> `0.11.0`. `@luciola/core` is still source-only on npm. See
+> [CHANGELOG.md](CHANGELOG.md) §0.13.1.
 
 ### Install
 
@@ -93,10 +101,10 @@ implementation("io.github.kexuejin:luciola:0.11.0") // root coordinate; the andr
 ```
 
 ```toml
-# Rust — crates.io (all seven crates at 0.12.0)
-luciola = "0.12.0"        # engine, secure channels, trust primitives
-luciola-tunnel = "0.12.0" # mux v2 forwarding (the tunnel section below)
-# CLI: cargo install luciola-cli
+# Rust — crates.io (all seven crates at 0.13.1)
+luciola = "0.13.1"        # engine, secure channels, trust primitives
+luciola-tunnel = "0.13.1" # mux v2 forwarding (the tunnel section below)
+# CLI: cargo install luciola-cli --version 0.13.1
 ```
 
 - **Node.js** — `@luciola/core` is not on npm; build `bindings/luciola-node` from source (see [Node.js](#nodejs--electron)).
@@ -126,12 +134,13 @@ luciola-tunnel = "0.12.0" # mux v2 forwarding (the tunnel section below)
 > `io.github.kexuejin:luciola:0.11.0`; do **not** add `mavenLocal()` to a
 > normal consumer — a stale local build can silently shadow the artifact.
 
-> **Since 0.11.0 (`0.12.0` on crates.io; `0.13.0` in source tree):** the uniffi
-> (KMP/Swift) and Node surfaces now carry the WAN message data plane, file
-> transfer and tunnel sessions, and `0.13.0` (in-tree) adds `connect_wan_stream`
-> / `WanDataStream` / `WanFfiError::Timeout` on the uniffi (KMP/Swift) surface.
-> The "Rust-core + CLI only" restriction above describes the published 0.11.0
-> line, not this source tree.
+> **Since 0.11.0 (`0.12.0` and `0.13.1` on crates.io):** the uniffi (KMP/Swift)
+> and Node surfaces now carry the WAN message data plane, file transfer and
+> tunnel sessions, and `0.13.0` adds `connect_wan_stream` / `WanDataStream` /
+> `WanFfiError::Timeout` on the uniffi (KMP/Swift) surface. The "Rust-core + CLI
+> only" restriction above describes the published 0.11.0 line. The Maven
+> coordinate is the one thing that has not moved past it — see the release note
+> above.
 
 > **Previous release 0.10.0** (2026-11-05) carried the structured error
 > taxonomy and the transfer CLI. Breaking changes in 0.11.0 (WAN handshake,
@@ -249,7 +258,11 @@ stages one platform with a sha256 manifest; the
 builds all three on their own runners and attaches them to the version tag.
 Consumers verify both the sha256 and the 85-entry UniFFI checksum against the
 published bindings. See [docs/DESKTOP-NATIVE-RELEASE.md](docs/DESKTOP-NATIVE-RELEASE.md).
-The released `v0.11.0` and `v0.12.0` do **not** yet include desktop native assets (known gap).
+`v0.11.0`, `v0.12.0` and `v0.13.0` shipped **without** desktop native assets — the
+upload step failed on a manifest path collision (`HTTP 400: Bad Content-Length` on a
+zero-byte file), not on a transport problem. Fixed in 0.13.1, and `v0.13.1` carries
+all three libraries plus the merged `SHA256SUMS`; the assets are attached flat by
+basename, so download them with `gh release download v0.13.1 --pattern 'libluciola_uniffi.dylib'`.
 
 ## Documentation
 
