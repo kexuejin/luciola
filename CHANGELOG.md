@@ -51,6 +51,76 @@ primary one is cited.
 > - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
 >   Node, build `bindings/luciola-node` from source.
 
+## [0.14.0] - 2026-12-01
+
+No public API was removed and the UniFFI surface did not change; everything
+below is additive except the internal WAN signalling framing, which is
+negotiated.
+
+### Added
+- **Replay guard for stateless control and pairing frames**
+  (`luciola::replay::ReplayGuard`). Ordered byte streams already enforce
+  monotonic sequence numbers; pairing challenges and control RPCs are
+  stateless, so this is the missing half: an absolute timestamp window
+  (`DEFAULT_REPLAY_WINDOW` = ±5 min) plus bounded FIFO deduplication over
+  `(peer_id, req_id)` (`DEFAULT_REPLAY_MAX_ENTRIES` = 16,384). `check` /
+  `check_at` return the accepted timestamp or a `ReplayReject`, so a caller
+  can tell "too old", "from the future" and "seen before" apart.
+- **Six-character confirmation codes** (`luciola::pairing::ConfirmationCodeChallenge`):
+  `generate()` / `with_code()`, `display_code()`, `verify()` / `verify_at()`
+  with `CONFIRMATION_CODE_TTL` = 120 s and `CONFIRMATION_CODE_MAX_ATTEMPTS` = 3.
+  A 6-character code is short enough to read across a room and long enough
+  that the attempt budget — not luck — decides the outcome.
+- **Four-state link health** (`luciola::link::LinkHealthState` +
+  `evaluate_link_health`, inputs in `LinkHealthInput`): `Unknown`, `Connected`,
+  `Attention`, `Disconnected` with `ATTENTION_AFTER` = 12 s,
+  `DISCONNECTED_AFTER` = 30 s and `CONNECTING_GRACE` = 10 s. Hosts get one
+  verdict instead of re-deriving "is this stale?" from three timers.
+- **KMP: health and epoch fencing on `DiscoveryController`** —
+  `currentEpoch()` / `isEpochCurrent()`. Scheduled restarts and async probes
+  carry the epoch they were issued in and are dropped when it has moved, so a
+  restart scheduled before `stop()` can no longer fire against a stopped
+  controller. The KMP surface also exports `LinkHealthState`.
+- **WAN edge DNS filtering and IPv4/IPv6 racing** (`luciola::wan::edge`): when
+  dialling a Cloudflare-hosted signalling endpoint, polluted answers are
+  dropped while local proxy TUN Fake-IP ranges (`198.18.0.0/15`, `fc00::/7`)
+  are explicitly exempt, and the remaining v4/v6 candidates are raced so the
+  first healthy edge wins.
+- **WAN signalling endpoint pool** (`luciola::wan::pool`): rendezvous is
+  symmetric, so `deterministic_endpoint_order` rotates a shared endpoint list
+  by a SHA-256 of `room` — both peers try the same primary and fail over in the
+  same order. `score_probe_samples` / `rank_probe_results` /
+  `should_migrate_idle` add 3-sample loss- and jitter-aware ranking with
+  hysteresis pinning so an idle link does not oscillate between edges.
+- **Sleep/wake detection** (`luciola::wan::wake`): `max(wall_gap, mono_gap)`
+  between ticks catches suspend/resume on platforms that pause the monotonic
+  clock and on those that advance both, while ignoring backward NTP
+  adjustments.
+- **`luciola-cli` service daemon** (`luciola-cli/src/service.rs`): launchd
+  LaunchAgent, `systemd --user` unit and Task Scheduler XML rendered from
+  runtime-resolved executable and home paths — no machine paths baked in.
+- **`luciola-ip` overlay/edge classification**: `is_proxy_fake_ip`,
+  `is_cloudflare_edge_ip`, `is_tailscale_address`, `is_overlay_address`,
+  `is_lan_only_address`, `is_overlay_interface_name`,
+  `collect_overlay_addresses`.
+
+### Changed
+- **Compact binary v2 framing on the WAN signalling relay**
+  (`[0x02][kind: 1B][seq: 8B BE][raw ciphertext]`), negotiated through
+  `RouteDecision::bin_v2` or progressive `cap_v2` and skipping the hex+JSON
+  envelope — roughly double the relay chunk size under the same message rate
+  cap. Inbound always accepts both, and a peer that does not advertise the
+  capability is served legacy v1, so mixed 0.13/0.14 deployments keep working.
+- Endpoint probing penalises loss (`PROBE_SINGLE_LOSS_PENALTY` 100 ms,
+  `PROBE_SEVERE_LOSS_PENALTY` 1 s) and a cold spike
+  (`PROBE_COLD_SPIKE_CUTOFF` 900 ms, capped at `PROBE_COLD_SPIKE_MAX_PENALTY`
+  200 ms) instead of ranking purely on mean RTT; migration needs
+  `MIGRATE_MIN_IMPROVEMENT` = 40 ms over the incumbent.
+
+### Verification
+- `cargo fmt --all -- --check` and `cargo check --workspace` clean; published
+  surfaces are recorded in the release-state note above once read back.
+
 ## [0.13.1] - 2026-12-01
 
 ### Fixed
