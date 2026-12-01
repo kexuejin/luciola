@@ -11,6 +11,7 @@ pub mod link;
 pub mod pairing;
 pub mod ports;
 pub mod relay_crypto;
+pub mod replay;
 pub mod stun;
 pub mod traversal;
 pub mod trust;

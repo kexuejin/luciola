@@ -10,6 +10,156 @@
 
 use crate::trust;
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
+use std::time::{Duration, Instant};
+
+/// Default lifetime of a one-time 6-character pairing confirmation code.
+pub const CONFIRMATION_CODE_TTL: Duration = Duration::from_secs(120);
+/// Default maximum verification attempts before a confirmation code locks out.
+pub const CONFIRMATION_CODE_MAX_ATTEMPTS: u32 = 3;
+
+/// Unambiguous Base32-like alphabet (omits `0/O`, `1/I`) for human entry.
+const CODE_ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/// Outcome of verifying a human-entered 6-character confirmation code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmationResult {
+    /// Code matched; the challenge has been consumed and cannot be reused.
+    Accepted,
+    /// Code did not match; `remaining_attempts` tries left before lockout.
+    Mismatch {
+        /// Remaining attempts before permanent lockout.
+        remaining_attempts: u32,
+    },
+    /// Challenge expired past its TTL.
+    Expired,
+    /// Challenge was already consumed or locked out after too many failures.
+    LockedOrConsumed,
+}
+
+/// One-time, short-lived, attempt-capped 6-character confirmation code for
+/// headless / CLI-to-CLI pairing where QR scanning is unavailable.
+///
+/// The code is stored in `Zeroizing<String>` and redacted from `Debug` output.
+#[derive(Clone)]
+pub struct ConfirmationCodeChallenge {
+    code: zeroize::Zeroizing<String>,
+    created_at: Instant,
+    ttl: Duration,
+    max_attempts: u32,
+    attempts: u32,
+    consumed: bool,
+}
+
+impl std::fmt::Debug for ConfirmationCodeChallenge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfirmationCodeChallenge")
+            .field("code", &"[REDACTED]")
+            .field("ttl", &self.ttl)
+            .field("max_attempts", &self.max_attempts)
+            .field("attempts", &self.attempts)
+            .field("consumed", &self.consumed)
+            .finish()
+    }
+}
+
+impl ConfirmationCodeChallenge {
+    /// Generate a fresh random 6-character confirmation code (`2m` TTL, `3` max attempts).
+    pub fn generate() -> Self {
+        use rand::RngCore;
+        let mut raw = [0u8; 6];
+        rand::rngs::OsRng.fill_bytes(&mut raw);
+        let code: String = raw
+            .iter()
+            .map(|&b| CODE_ALPHABET[(b as usize) % CODE_ALPHABET.len()] as char)
+            .collect();
+        Self::with_code(
+            code,
+            Instant::now(),
+            CONFIRMATION_CODE_TTL,
+            CONFIRMATION_CODE_MAX_ATTEMPTS,
+        )
+    }
+
+    /// Construct a challenge with explicit code/clock/limits (for deterministic tests).
+    pub fn with_code(
+        code: impl Into<String>,
+        created_at: Instant,
+        ttl: Duration,
+        max_attempts: u32,
+    ) -> Self {
+        let normalized = normalize_confirmation_code(&code.into());
+        let consumed = normalized.is_empty();
+        Self {
+            code: zeroize::Zeroizing::new(normalized),
+            created_at,
+            ttl,
+            max_attempts: max_attempts.max(1),
+            attempts: 0,
+            consumed,
+        }
+    }
+
+    /// Display code formatted with a middle space for readability (e.g. `"A7K 9P2"`).
+    pub fn display_code(&self) -> String {
+        let chars: Vec<char> = self.code.chars().collect();
+        if chars.len() == 6 {
+            let left: String = chars[..3].iter().collect();
+            let right: String = chars[3..].iter().collect();
+            format!("{left} {right}")
+        } else {
+            self.code.as_str().to_string()
+        }
+    }
+
+    /// Verify a candidate code against the current clock.
+    pub fn verify(&mut self, candidate: &str) -> ConfirmationResult {
+        self.verify_at(candidate, Instant::now())
+    }
+
+    /// Verify a candidate code at an explicit timestamp (constant-time comparison).
+    pub fn verify_at(&mut self, candidate: &str, now: Instant) -> ConfirmationResult {
+        if self.consumed || self.attempts >= self.max_attempts {
+            return ConfirmationResult::LockedOrConsumed;
+        }
+        if now.saturating_duration_since(self.created_at) > self.ttl {
+            self.consumed = true;
+            return ConfirmationResult::Expired;
+        }
+        let norm = normalize_confirmation_code(candidate);
+        let matches = constant_time_eq(self.code.as_bytes(), norm.as_bytes());
+        if matches {
+            self.consumed = true;
+            ConfirmationResult::Accepted
+        } else {
+            self.attempts += 1;
+            let remaining = self.max_attempts.saturating_sub(self.attempts);
+            if remaining == 0 {
+                self.consumed = true;
+            }
+            ConfirmationResult::Mismatch {
+                remaining_attempts: remaining,
+            }
+        }
+    }
+}
+
+fn normalize_confirmation_code(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
 
 /// Parsed `luciola://pair` payload (or a legacy `http://host:port` URI).
 #[derive(Debug, Clone, PartialEq)]
@@ -385,5 +535,56 @@ mod tests {
         psk_diff[0] ^= 1;
         let room_diff_psk = derive_rendezvous_room_id(&pk_a, &pk_b, &psk_diff, epoch);
         assert_ne!(room_a, room_diff_psk);
+    }
+
+    #[test]
+    fn confirmation_code_handles_normalization_expiry_and_lockout() {
+        let t0 = Instant::now();
+        let mut ch =
+            ConfirmationCodeChallenge::with_code("A7K9P2", t0, Duration::from_secs(120), 3);
+        assert_eq!(ch.display_code(), "A7K 9P2");
+        assert_eq!(
+            ch.verify_at("a7k-9p2", t0 + Duration::from_secs(10)),
+            ConfirmationResult::Accepted
+        );
+        // Single-use: second verify fails even with the right code.
+        assert_eq!(
+            ch.verify_at("A7K 9P2", t0 + Duration::from_secs(11)),
+            ConfirmationResult::LockedOrConsumed
+        );
+
+        // 3 wrong tries lock out permanently.
+        let mut lock =
+            ConfirmationCodeChallenge::with_code("B8M4Q5", t0, Duration::from_secs(120), 3);
+        assert_eq!(
+            lock.verify_at("WRONG1", t0),
+            ConfirmationResult::Mismatch {
+                remaining_attempts: 2
+            }
+        );
+        assert_eq!(
+            lock.verify_at("WRONG2", t0),
+            ConfirmationResult::Mismatch {
+                remaining_attempts: 1
+            }
+        );
+        assert_eq!(
+            lock.verify_at("WRONG3", t0),
+            ConfirmationResult::Mismatch {
+                remaining_attempts: 0
+            }
+        );
+        assert_eq!(
+            lock.verify_at("B8M4Q5", t0),
+            ConfirmationResult::LockedOrConsumed
+        );
+
+        // Expired challenge rejected.
+        let mut exp =
+            ConfirmationCodeChallenge::with_code("C9N5R6", t0, Duration::from_secs(10), 3);
+        assert_eq!(
+            exp.verify_at("C9N5R6", t0 + Duration::from_secs(11)),
+            ConfirmationResult::Expired
+        );
     }
 }

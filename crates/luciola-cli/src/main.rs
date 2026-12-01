@@ -38,6 +38,8 @@ pub fn render_qr_terminal(content: &str) -> Option<String> {
     Some(string)
 }
 
+mod power;
+mod service;
 mod transfer;
 
 #[derive(Parser)]
@@ -133,6 +135,37 @@ enum Commands {
         /// a record file.
         #[arg(long)]
         json: bool,
+    },
+    /// Install, inspect, or remove the background `agent` daemon for this user
+    Service {
+        #[command(subcommand)]
+        action: ServiceCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum ServiceCommands {
+    /// Install and start the user-level background `agent` service (launchd / systemd / Windows Task)
+    Install {
+        /// Discovery UDP port passed to `agent --port`
+        #[arg(short, long, default_value_t = 17878)]
+        port: u16,
+        /// Optional unix socket override passed to `agent --socket`
+        #[arg(long)]
+        socket: Option<String>,
+    },
+    /// Stop and remove the user-level background `agent` service
+    Uninstall,
+    /// Show whether the user-level background `agent` service is installed
+    Status,
+    /// Print the generated service manifest for this platform without writing files
+    PrintConfig {
+        /// Discovery UDP port passed to `agent --port`
+        #[arg(short, long, default_value_t = 17878)]
+        port: u16,
+        /// Optional unix socket override passed to `agent --socket`
+        #[arg(long)]
+        socket: Option<String>,
     },
 }
 
@@ -678,248 +711,270 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             println!("========================================================");
         }
-        Commands::Forward { action } => match action {
-            ForwardCommands::Serve {
-                tunnel_port,
-                seed,
-                pin_peer,
-                allow,
-                allow_udp,
-                remote_forward,
-                room,
-                signaling,
-                psk,
-                allow_relay,
-                progressive,
-                punch_timeout_secs,
-            } => {
-                let wan = ForwardWanOptions::from_args(
-                    room,
-                    signaling,
-                    psk,
-                    allow_relay,
-                    progressive,
-                    punch_timeout_secs,
-                )?;
-                forward_serve(
+        Commands::Forward { action } => {
+            let _power_guard = if !matches!(action, ForwardCommands::Pin { .. }) {
+                let g = power::PowerGuard::system(power::DEFAULT_RELEASE_GRACE);
+                g.set_active(true);
+                Some(g)
+            } else {
+                None
+            };
+            match action {
+                ForwardCommands::Serve {
                     tunnel_port,
-                    &seed,
-                    &pin_peer,
+                    seed,
+                    pin_peer,
                     allow,
                     allow_udp,
                     remote_forward,
-                    wan,
-                )
-                .await?
-            }
-            ForwardCommands::Dial {
-                listen,
-                connect,
-                target,
-                seed,
-                pin_peer,
-                remote_allow,
-                udp,
-                room,
-                signaling,
-                psk,
-                allow_relay,
-                progressive,
-                punch_timeout_secs,
-            } => {
-                let wan = ForwardWanOptions::from_args(
                     room,
                     signaling,
                     psk,
                     allow_relay,
                     progressive,
                     punch_timeout_secs,
-                )?;
-                forward_dial(
+                } => {
+                    let wan = ForwardWanOptions::from_args(
+                        room,
+                        signaling,
+                        psk,
+                        allow_relay,
+                        progressive,
+                        punch_timeout_secs,
+                    )?;
+                    forward_serve(
+                        tunnel_port,
+                        &seed,
+                        &pin_peer,
+                        allow,
+                        allow_udp,
+                        remote_forward,
+                        wan,
+                    )
+                    .await?
+                }
+                ForwardCommands::Dial {
                     listen,
-                    &connect,
-                    &target,
-                    &seed,
-                    &pin_peer,
+                    connect,
+                    target,
+                    seed,
+                    pin_peer,
                     remote_allow,
                     udp,
-                    wan,
-                )
-                .await?
-            }
-            ForwardCommands::Pin { seed } => {
-                let id = luciola::trust::identity_from_seed(&parse_seed(&seed)?);
-                println!("public_key={}", encode_hex(&id.public_key));
-                println!("fingerprint={}", id.fingerprint);
-                println!("short_pin={}", id.short_pin);
-            }
-        },
-        Commands::Transfer { action } => match action {
-            TransferCommands::Send {
-                file,
-                connect,
-                seed,
-                pin_peer,
-                room,
-                signaling,
-                psk,
-                allow_relay,
-                progressive,
-                punch_timeout_secs,
-                adb_device,
-            } => {
-                let seed = parse_seed(&seed)?;
-                let pin = parse_pin(&pin_peer)?;
-                let wan = ForwardWanOptions::from_args(
                     room,
                     signaling,
                     psk,
                     allow_relay,
                     progressive,
                     punch_timeout_secs,
-                )?;
-                let src = std::path::PathBuf::from(&file);
-                let total = std::fs::metadata(&src)
-                    .map_err(|e| format!("--file: {e}"))?
-                    .len();
-                let id = transfer::make_transfer_id(&file, total);
+                } => {
+                    let wan = ForwardWanOptions::from_args(
+                        room,
+                        signaling,
+                        psk,
+                        allow_relay,
+                        progressive,
+                        punch_timeout_secs,
+                    )?;
+                    forward_dial(
+                        listen,
+                        &connect,
+                        &target,
+                        &seed,
+                        &pin_peer,
+                        remote_allow,
+                        udp,
+                        wan,
+                    )
+                    .await?
+                }
+                ForwardCommands::Pin { seed } => {
+                    let id = luciola::trust::identity_from_seed(&parse_seed(&seed)?);
+                    println!("public_key={}", encode_hex(&id.public_key));
+                    println!("fingerprint={}", id.fingerprint);
+                    println!("short_pin={}", id.short_pin);
+                }
+            }
+        }
+        Commands::Transfer { action } => {
+            let _power_guard = if !matches!(action, TransferCommands::Pin { .. }) {
+                let g = power::PowerGuard::system(power::DEFAULT_RELEASE_GRACE);
+                g.set_active(true);
+                Some(g)
+            } else {
+                None
+            };
+            match action {
+                TransferCommands::Send {
+                    file,
+                    connect,
+                    seed,
+                    pin_peer,
+                    room,
+                    signaling,
+                    psk,
+                    allow_relay,
+                    progressive,
+                    punch_timeout_secs,
+                    adb_device,
+                } => {
+                    let seed = parse_seed(&seed)?;
+                    let pin = parse_pin(&pin_peer)?;
+                    let wan = ForwardWanOptions::from_args(
+                        room,
+                        signaling,
+                        psk,
+                        allow_relay,
+                        progressive,
+                        punch_timeout_secs,
+                    )?;
+                    let src = std::path::PathBuf::from(&file);
+                    let total = std::fs::metadata(&src)
+                        .map_err(|e| format!("--file: {e}"))?
+                        .len();
+                    let id = transfer::make_transfer_id(&file, total);
 
-                // Kept alive for the whole transfer: dropping it removes the
-                // port forward instead of leaving one behind on the host.
-                let mut adb_forward_guard: Option<AdbForward> = None;
-                let stream = if let Some(ref device_serial) = adb_device {
-                    let target_port = adb_target_port(&connect)?;
-                    eprintln!(
+                    // Kept alive for the whole transfer: dropping it removes the
+                    // port forward instead of leaving one behind on the host.
+                    let mut adb_forward_guard: Option<AdbForward> = None;
+                    let stream = if let Some(ref device_serial) = adb_device {
+                        let target_port = adb_target_port(&connect)?;
+                        eprintln!(
                         "[INFO] adb forward tcp:{target_port} -> device tcp:{target_port} ({device_serial})"
                     );
-                    // A failed forward is fatal. Ignoring it used to leave the
-                    // dial below connecting to a *local* listener, which made a
-                    // same-machine test look like a successful USB transfer.
-                    adb_forward_guard = Some(AdbForward::add(device_serial, target_port).await?);
-                    println!("📡 Dialing 127.0.0.1:{target_port} over the USB bus …");
-                    let mut s = luciola::link::secure::connect_secure_raced(
-                        vec!["127.0.0.1".to_string()],
-                        target_port,
-                        &seed,
-                        &pin,
-                    )
-                    .await
-                    .map_err(|e| {
-                        format!("adb forward is up but the device side did not answer: {e}")
-                    })?;
-                    s.set_channel_type(luciola_proto::ChannelType::UsbAdbDirect);
-                    s
-                } else if let Some(ref w) = wan {
-                    let wan_cfg = w.to_wan_config(seed, pin)?;
-                    println!(
+                        // A failed forward is fatal. Ignoring it used to leave the
+                        // dial below connecting to a *local* listener, which made a
+                        // same-machine test look like a successful USB transfer.
+                        adb_forward_guard =
+                            Some(AdbForward::add(device_serial, target_port).await?);
+                        println!("📡 Dialing 127.0.0.1:{target_port} over the USB bus …");
+                        let mut s = luciola::link::secure::connect_secure_raced(
+                            vec!["127.0.0.1".to_string()],
+                            target_port,
+                            &seed,
+                            &pin,
+                        )
+                        .await
+                        .map_err(|e| {
+                            format!("adb forward is up but the device side did not answer: {e}")
+                        })?;
+                        s.set_channel_type(luciola_proto::ChannelType::UsbAdbDirect);
+                        s
+                    } else if let Some(ref w) = wan {
+                        let wan_cfg = w.to_wan_config(seed, pin)?;
+                        println!(
                         "📡 Connecting to WAN rendezvous {} (room={}) allow_relay={} progressive={} …",
                         w.signaling, w.room, w.allow_relay, w.progressive
                     );
-                    luciola::wan::connect_wan(wan_cfg)
+                        luciola::wan::connect_wan(wan_cfg)
+                            .await
+                            .map_err(|e| format!("WAN connection failed: {e}"))?
+                    } else {
+                        let (host, port) = parse_host_port(&connect)?;
+                        println!("📡 Dialing {host}:{port} …");
+                        luciola::link::secure::connect_secure_raced(
+                            vec![host.clone()],
+                            port,
+                            &seed,
+                            &pin,
+                        )
                         .await
-                        .map_err(|e| format!("WAN connection failed: {e}"))?
-                } else {
-                    let (host, port) = parse_host_port(&connect)?;
-                    println!("📡 Dialing {host}:{port} …");
-                    luciola::link::secure::connect_secure_raced(
-                        vec![host.clone()],
-                        port,
-                        &seed,
-                        &pin,
-                    )
-                    .await
-                    .map_err(|e| format!("secure dial failed: {e}"))?
-                };
-                // Lives until this command arm ends, i.e. until the transfer is
-                // over; its Drop removes the adb port forward.
-                let _adb_guard = adb_forward_guard;
+                        .map_err(|e| format!("secure dial failed: {e}"))?
+                    };
+                    // Lives until this command arm ends, i.e. until the transfer is
+                    // over; its Drop removes the adb port forward.
+                    let _adb_guard = adb_forward_guard;
 
-                println!("🔐 Secure channel established, sending {file} ({total} bytes) …");
-                let tx = luciola_transfer::FileSender::open(id, &src, Default::default())
-                    .await
-                    .map_err(|e| format!("open file: {e}"))?;
-                let done = transfer::run_send(stream, tx, &file).await?;
-                println!(
-                    "✅ Transfer complete: {}/{} bytes acked (in flight: {})",
-                    done.acked_up_to(),
-                    done.total_size(),
-                    done.in_flight_count()
-                );
-            }
-            TransferCommands::Recv {
-                port,
-                seed,
-                accept_pin,
-                out,
-                room,
-                signaling,
-                psk,
-                allow_relay,
-                progressive,
-                punch_timeout_secs,
-                adb_device,
-            } => {
-                let seed = parse_seed(&seed)?;
-                let pin = parse_pin(&accept_pin)?;
-                let wan = ForwardWanOptions::from_args(
+                    println!("🔐 Secure channel established, sending {file} ({total} bytes) …");
+                    let tx = luciola_transfer::FileSender::open(id, &src, Default::default())
+                        .await
+                        .map_err(|e| format!("open file: {e}"))?;
+                    let done = transfer::run_send(stream, tx, &file).await?;
+                    println!(
+                        "✅ Transfer complete: {}/{} bytes acked (in flight: {})",
+                        done.acked_up_to(),
+                        done.total_size(),
+                        done.in_flight_count()
+                    );
+                }
+                TransferCommands::Recv {
+                    port,
+                    seed,
+                    accept_pin,
+                    out,
                     room,
                     signaling,
                     psk,
                     allow_relay,
                     progressive,
                     punch_timeout_secs,
-                )?;
+                    adb_device,
+                } => {
+                    let seed = parse_seed(&seed)?;
+                    let pin = parse_pin(&accept_pin)?;
+                    let wan = ForwardWanOptions::from_args(
+                        room,
+                        signaling,
+                        psk,
+                        allow_relay,
+                        progressive,
+                        punch_timeout_secs,
+                    )?;
 
-                // No adb setup on this side on purpose. The sender's
-                // `adb forward tcp:P` already delivers host:P to device:P,
-                // which is exactly the port this process listens on. An
-                // `adb reverse tcp:P tcp:P` here would bind the same device
-                // port and fight the listener for it.
-                if let Some(ref device_serial) = adb_device {
-                    eprintln!(
+                    // No adb setup on this side on purpose. The sender's
+                    // `adb forward tcp:P` already delivers host:P to device:P,
+                    // which is exactly the port this process listens on. An
+                    // `adb reverse tcp:P tcp:P` here would bind the same device
+                    // port and fight the listener for it.
+                    if let Some(ref device_serial) = adb_device {
+                        eprintln!(
                         "[INFO] --adb-device {device_serial}: nothing to set up on the receiving side; \
                          the sender's adb forward already reaches this port."
                     );
-                }
+                    }
 
-                let stream = if let Some(ref w) = wan {
-                    let wan_cfg = w.to_wan_config(seed, pin)?;
-                    println!(
+                    let stream = if let Some(ref w) = wan {
+                        let wan_cfg = w.to_wan_config(seed, pin)?;
+                        println!(
                         "📡 Waiting on WAN rendezvous {} (room={}) allow_relay={} progressive={} …",
                         w.signaling, w.room, w.allow_relay, w.progressive
                     );
-                    luciola::wan::connect_wan(wan_cfg)
-                        .await
-                        .map_err(|e| format!("WAN connection failed: {e}"))?
-                } else {
-                    let listener = luciola::link::bind_dual_stack_listener(port)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    let local = listener.local_addr().map_err(|e| e.to_string())?;
-                    println!("🎧 Listening on {local} (pin-verified, deny-by-default) …");
-                    luciola::link::secure::accept_secure(&listener, &seed, Some(&pin))
-                        .await
-                        .map_err(|e| format!("secure accept failed: {e}"))?
-                };
+                        luciola::wan::connect_wan(wan_cfg)
+                            .await
+                            .map_err(|e| format!("WAN connection failed: {e}"))?
+                    } else {
+                        let listener = luciola::link::bind_dual_stack_listener(port)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let local = listener.local_addr().map_err(|e| e.to_string())?;
+                        println!("🎧 Listening on {local} (pin-verified, deny-by-default) …");
+                        luciola::link::secure::accept_secure(&listener, &seed, Some(&pin))
+                            .await
+                            .map_err(|e| format!("secure accept failed: {e}"))?
+                    };
 
-                println!("🔐 Peer verified, receiving into {} …", out);
-                let rx =
-                    transfer::run_recv(stream, std::path::Path::new(&out), Duration::from_secs(30))
-                        .await?;
-                let (acked, dest) = (rx.acked_up_to(), rx.dest().display().to_string());
-                let sha = rx.finalize().await.map_err(|e| e.to_string())?;
-                println!(
-                    "✅ Received {acked} bytes into {dest} — SHA-256: {}",
-                    encode_hex(&sha)
-                );
+                    println!("🔐 Peer verified, receiving into {} …", out);
+                    let rx = transfer::run_recv(
+                        stream,
+                        std::path::Path::new(&out),
+                        Duration::from_secs(30),
+                    )
+                    .await?;
+                    let (acked, dest) = (rx.acked_up_to(), rx.dest().display().to_string());
+                    let sha = rx.finalize().await.map_err(|e| e.to_string())?;
+                    println!(
+                        "✅ Received {acked} bytes into {dest} — SHA-256: {}",
+                        encode_hex(&sha)
+                    );
+                }
+                TransferCommands::Pin { seed } => {
+                    let id = luciola::trust::identity_from_seed(&parse_seed(&seed)?);
+                    println!("public_key={}", encode_hex(&id.public_key));
+                    println!("fingerprint={}", id.fingerprint);
+                    println!("short_pin={}", id.short_pin);
+                }
             }
-            TransferCommands::Pin { seed } => {
-                let id = luciola::trust::identity_from_seed(&parse_seed(&seed)?);
-                println!("public_key={}", encode_hex(&id.public_key));
-                println!("fingerprint={}", id.fingerprint);
-                println!("short_pin={}", id.short_pin);
-            }
-        },
+        }
         Commands::Stun {
             servers,
             ipv6,
@@ -1034,6 +1089,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                  to execute full RFC 5780 NAT mapping and filtering classification."
             );
         }
+        Commands::Service { action } => match action {
+            ServiceCommands::Install { port, socket } => {
+                let path = service::install_service(port, socket)?;
+                println!("✅ Installed luciola agent service: {}", path.display());
+            }
+            ServiceCommands::Uninstall => {
+                let path = service::uninstall_service()?;
+                println!("✅ Removed luciola agent service: {}", path.display());
+            }
+            ServiceCommands::Status => {
+                let (path, installed) = service::service_status()?;
+                println!(
+                    "service_installed={} manifest={}",
+                    installed,
+                    path.display()
+                );
+            }
+            ServiceCommands::PrintConfig { port, socket } => {
+                let home = service::resolve_home_dir()?;
+                let binary_path = std::env::current_exe()?;
+                let spec = service::ServiceSpec {
+                    binary_path,
+                    port,
+                    socket,
+                    log_dir: home.join(".luciola").join("logs"),
+                };
+                print!(
+                    "{}",
+                    service::render_manifest(service::ServicePlatform::current(), &spec)
+                );
+            }
+        },
     }
 
     Ok(())
