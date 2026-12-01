@@ -38,6 +38,7 @@ pub fn render_qr_terminal(content: &str) -> Option<String> {
     Some(string)
 }
 
+mod doctor;
 mod power;
 mod service;
 mod transfer;
@@ -140,6 +141,30 @@ enum Commands {
     Service {
         #[command(subcommand)]
         action: ServiceCommands,
+    },
+    /// Run a one-shot environment, port, STUN/NAT, and signaling /health check
+    Doctor {
+        /// Discovery UDP port to check for bind conflicts (default: 17878)
+        #[arg(short, long, default_value_t = 17878)]
+        port: u16,
+        /// STUN servers to query
+        #[arg(short, long, default_values_t = default_stun_servers())]
+        servers: Vec<String>,
+        /// Perform full RFC 5780 NAT mapping and filtering behavior discovery
+        #[arg(long, alias = "probe-nat-behavior")]
+        probe_nat: bool,
+        /// Skip STUN probes (useful for offline diagnostics)
+        #[arg(long)]
+        skip_stun: bool,
+        /// Signaling server URL(s) whose /health endpoint should be probed (repeatable)
+        #[arg(long = "signaling")]
+        signaling: Vec<String>,
+        /// Per-probe timeout in seconds
+        #[arg(long, default_value_t = 6)]
+        timeout_secs: u64,
+        /// Emit machine-readable JSON instead of the human report
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -1121,6 +1146,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
         },
+        Commands::Doctor {
+            port,
+            servers,
+            probe_nat,
+            skip_stun,
+            signaling,
+            timeout_secs,
+            json,
+        } => {
+            doctor::run_doctor(doctor::DoctorOptions {
+                discovery_port: port,
+                stun_servers: servers,
+                probe_nat,
+                skip_stun,
+                signaling_urls: signaling,
+                timeout: Duration::from_secs(timeout_secs),
+                json,
+            })
+            .await;
+        }
     }
 
     Ok(())
