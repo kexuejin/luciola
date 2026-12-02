@@ -12,31 +12,29 @@ Entries are newest-first. Short hashes in parentheses are the commits that carry
 change, taken from the repository history; where one change needed several commits the
 primary one is cited.
 
-> **Release state (checked 2026-12-01, after the 0.15.0 publish).** All four
-> version homes are at **0.15.0**, and 0.15.0 is what the registries carry:
+> **Release state (checked 2026-12-02, after the 0.16.0 publish).** All four
+> version homes are at **0.16.0**, and 0.16.0 is what the registries carry:
 >
-> - **crates.io — 0.15.0 published and read back.** All eight workspace crates
+> - **crates.io — 0.16.0 published and read back.** All eight workspace crates
 >   (`luciola`, `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
 >   `luciola-tunnel`, `luciola-signaling`, `luciola-cli`) are published at
->   `0.15.0` and verified via `scripts/verify-release-state.sh --deep`.
-> - **mavenLocal — 0.15.0.** Built at `3dfdd6e` and published by
+>   `0.16.0` and verified via `scripts/verify-release-state.sh --deep`.
+> - **mavenLocal — 0.16.0.** Built at `a86ae39` and published by
 >   `scripts/publish-maven-local.sh` from a clean tree. Embedded
 >   `jni/arm64-v8a/libluciola_uniffi.so` sha256
->   `2432c22283889a2e83eb21ebcfa119cf63f96354e49fdacf8dd7fdc641307058`. Local dev
+>   `e2665150379c704ffc5b3f4693e49db275ff6e1c6e8cb1cc39f30fc6414a34e6`. Local dev
 >   only — never add `mavenLocal()` to a consumer.
 > - **Maven Central — still 0.11.0, blocked until 2027-01-01** by the
 >   organization release-size quota. A `GitHubPackages` repository target and
 >   `scripts/publish-github-packages.sh` are now available as an opt-in mirror.
-> - **iOS — `LuciolaUniFFI-0.15.0.zip`** (sha256
->   `25b0aa2f381c8156e54f9f5a2cecf313b72447133f34b6802a3fceec75350caa`) and
->   `LuciolaUniFFI-0.15.0.zip.sha256` are attached to tag `v0.15.0` and wired
+> - **iOS — `LuciolaUniFFI-0.16.0.zip`** (sha256
+>   `349826fdef24cc9081ef14b86c788390011cf184bbc0112e5cf2accfd2a34b51`) and
+>   `LuciolaUniFFI-0.16.0.zip.sha256` are attached to tag `v0.16.0` and wired
 >   into root `Package.swift` for SwiftPM consumption.
-> - **Desktop native libraries — `v0.15.0`.** `libluciola_uniffi.dylib`,
+> - **Desktop native libraries — `v0.16.0`.** `libluciola_uniffi.dylib`,
 >   `libluciola_uniffi.so`, `luciola_uniffi.dll`, and the 3-line merged
 >   `SHA256SUMS` uploaded by `desktop-native-release.yml` and verified
 >   byte-for-byte by `scripts/verify-release-state.sh --deep`.
-> - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
->   Node, build `bindings/luciola-node` from source.
 
 ## [0.16.0] - 2026-12-02
 

@@ -69,11 +69,13 @@ node server.js       # then open http://localhost:3000
 
 ## Quick Start
 
-> **Released 0.15.0 (2026-12-01).** All eight crates are on crates.io at `0.15.0`,
+> **Released 0.16.0 (2026-12-02).** All eight crates are on crates.io at `0.16.0`,
 > and the iOS xcframework plus the three desktop native libraries are attached to
-> tag `v0.15.0` (`LuciolaUniFFI-0.15.0.zip`, `libluciola_uniffi.{dylib,so}`,
+> tag `v0.16.0` (`LuciolaUniFFI-0.16.0.zip`, `libluciola_uniffi.{dylib,so}`,
 > `luciola_uniffi.dll`, `SHA256SUMS`, read back from the release page).
-> `0.15.0` adds the self-hosted Rust signalling/relay server
+> `0.16.0` adds the identity-derived WAN link secret: `derive_wan_link_psk`
+> turns the two pinned Ed25519 keys into the rendezvous PSK, so a trusted pair
+> needs no invite transfer. `0.15.0` added the self-hosted Rust signalling/relay server
 > `luciola-signaling`, wire-compatible with the Cloudflare Worker; a
 > `luciola-cli doctor` one-command environment diagnostic; a `cargo-fuzz` suite
 > over the protocol parsers; and UniFFI/Node alignment on `WanConfig.proxy`,
