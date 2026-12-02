@@ -75,48 +75,54 @@ node server.js       # 然后打开 http://localhost:3000
 // Gradle —— KMP(Android / JVM / iOS)。不要写 mavenLocal():
 // 陈旧的本地构建会静默遮蔽线上版本(AGENTS.md §3 的老坑)。
 repositories { google(); mavenCentral() }
-implementation("io.github.kexuejin:luciola:0.10.0") // AAR 内嵌 arm64 .so;JVM/iOS 变体同坐标
+implementation("io.github.kexuejin:luciola:0.11.0") // AAR 内嵌 arm64 .so;JVM/iOS 变体同坐标
 ```
 
 ```toml
-# Rust —— crates.io(七个 crate 均为 0.13.1)
-luciola = "0.13.1"        # 引擎、安全信道、信任原语
-luciola-tunnel = "0.13.1" # mux v2 转发(见下文隧道小节)
-# CLI:cargo install luciola-cli --version 0.13.1
+# Rust —— crates.io(八个 crate 均为 0.15.0)
+luciola = "0.15.0"           # 引擎、安全信道、信任原语
+luciola-tunnel = "0.15.0"    # mux v2 转发(见下文隧道小节)
+luciola-signaling = "0.15.0" # 自托管信令 + 盲中继服务端
+# CLI:cargo install luciola-cli --version 0.15.0
 ```
 
 - **Node.js** —— `@luciola/core` 未发布 npm;请从源码构建 `bindings/luciola-node`(见 [Node.js](#nodejs--electron))。
 
-> **0.13.1(2026-12-01),以下状态均对注册表核对过而非假设。** crates.io 七个 crate
-> 均回答 `0.13.1`,`cargo install luciola-cli --version 0.13.1` 从零装成功、
-> `luciola-cli` 可执行。iOS xcframework 以 `LuciolaUniFFI-0.13.1.zip`
-> (34,657,804 B,sha256 `478268d5…ddb09fa9`)挂在本 tag 的 release 上;桌面的三份原生库
-> (`libluciola_uniffi.dylib` / `.so` / `luciola_uniffi.dll` + 合并后的 `SHA256SUMS`)
-> 也从 `v0.13.1` 起才有——`v0.11.0`/`v0.12.0`/`v0.13.0` 都没有。资产按**文件名平铺**挂着,
-> 不是 `v<tag>/<平台>/` 前缀,下载命令见
+> **0.15.0(2026-12-01),以下状态均对注册表核对过而非假设。** crates.io 八个 crate
+> 均回答 `0.15.0`,tag `v0.15.0` 已推送到 `origin/main`。iOS xcframework 以
+> `LuciolaUniFFI-0.15.0.zip`(34,680,576 B,sha256
+> `25b0aa2f381c8156e54f9f5a2cecf313b72447133f34b6802a3fceec75350caa`)挂在 release 上;
+> 桌面的三份原生库(`libluciola_uniffi.dylib` / `.so` / `luciola_uniffi.dll` + 合并后的
+> `SHA256SUMS`)自 `v0.13.1` 起每个 release 都有——`v0.11.0`/`v0.12.0`/`v0.13.0` 都没有。
+> 资产按**文件名平铺**挂着,不是 `v<tag>/<平台>/` 前缀,下载命令见
 > [docs/DESKTOP-NATIVE-RELEASE.md](docs/DESKTOP-NATIVE-RELEASE.md)。
-> **Maven Central 仍是 0.11.0,且到 2027-01-01 之前不可能更新。** 0.12.0 / 0.13.0 / 0.13.1
-> 三次上传都被 Portal 接收、再被组织的「月度发布体积配额」拦下,重试于
-> 2026-12-01T00:03Z 提交(deployment `89859ec8…`)后提示变成 **“Usage resets
+> 0.15.0 新增自托管 Rust 信令/盲中继 `luciola-signaling`(与 Cloudflare Worker 线兼容)、
+> `luciola-cli doctor` 一条命令环境诊断、协议解析器的 `cargo-fuzz` 套件,并把
+> `WanConfig.proxy` / `ConfirmationCodeChallenge` / `ReplayGuard` 对齐到 uniffi 与 Node;
+> 0.14.0 线(未删任何公开 API)加了重放防护、六位确认码、四态链路健康、WAN 边缘 DNS
+> 过滤与端点池竞速、睡眠/唤醒检测。
+> **Maven Central 仍是 0.11.0,且到 2027-01-01 之前不可能更新。** 0.12.0 起每次上传都被
+> Portal 接收、再被组织的「月度发布体积配额」拦下,重试后 API 提示变成 **“Usage resets
 > 2027-01-01”**——等来的月度重置并没有放开配额。Kotlin/JVM 消费者在此之前只有两条路:
-> 本地发布(`scripts/publish-maven-local.sh` 产出 0.13.1,在一次性验证工程里用
+> 本地发布(`scripts/publish-maven-local.sh` 产出 0.15.0,在一次性验证工程里用
 > `mavenLocal()`),或继续用已发布的 `0.11.0`。不要文档化任何 Central 上的
-> `0.12.x`/`0.13.x` 坐标。
+> `0.12.x` 及之后的坐标。
 >
 > **0.13.1 修的是 Windows 上的 panic,不是行为变更。** 在 `debug-assertions` 打开的
 > Windows 构建里,`0.13.0` 建立双栈 WAN UDP socket 时会 panic(socket2 0.5.x 用
 > `getsockopt::<c_int>` 读 `IPV6_V6ONLY`,而 Winsock 用 1 字节 optlen 回报,触发
 > socket2 内部的 `debug_assert_eq!`)。release 构建不受影响,所以 0.13.0 仍在 crates.io
-> 上可用;Windows 上调试构建请用 `0.13.1`。现在这个性质**按行为验证**(占住 `[::]:port`
+> 上可用;Windows 上调试构建请用 `0.13.1` 或更新版本。现在这个性质**按行为验证**(占住 `[::]:port`
 > 后 `0.0.0.0:port` 必须绑定失败),不再回读任何选项;确认证据是 `windows-latest`
 > 的 CI 变绿(run 46533607204)。
 >
-> **WAN 数据面到 0.13.x 的位置:** 加密 WSS 会合、UDP 打洞 + 可靠有序 ARQ、显式开启的
+> **WAN 数据面到 0.15.0 的位置:** 加密 WSS 会合、UDP 打洞 + 可靠有序 ARQ、显式开启的
 > 加密中继兜底、渐进式中继→直连迁移、RFC 5780 NAT 诊断、断点续传、AIMD 拥塞窗口、
 > 可选 USB ADB 通路,以及 `wss://` 信令的原生 HTTP CONNECT 代理(`HTTPS_PROXY` /
 > `NO_PROXY`,Rust 侧还可用 `WanConfig::proxy`)。自 0.12.0 起 uniffi(KMP/Swift)与 Node
-> 绑定面也带上了 WAN 消息数据面、文件传输与隧道会话;0.13.0 又加了阻塞式双工字节流
-> `connectWanStream` / `WanDataStream`(仅 uniffi 面,Node 没有)。
+> 绑定面也带上了 WAN 消息数据面、文件传输与隧道会话;0.13.0 给 uniffi 面加了阻塞式双工
+> 字节流 `connectWanStream` / `WanDataStream`,0.15.0 起 Node 侧也有 `connectWanStream` /
+> `createWanDuplex`,0.14.0 再加 WAN 边缘 DNS 过滤与信令端点池竞速。
 > **验证层级**:单元测试 / 回环集成 / 已部署的 staging 信令 Worker,**不是**真实 NAT;
 > 真实 NAT 矩阵的[现场操作清单](docs/field-test-record.md)已备好但**成对跨网络记录仍为零**;
 > 移动端后台常驻、外部审计**均未完成**。只有部署在 production 的信令 Worker

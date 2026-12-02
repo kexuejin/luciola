@@ -56,7 +56,7 @@ working copy is forbidden by the repository release checklist.
 Download by tag, then verify:
 
 ```bash
-TAG=v0.13.1
+TAG=v0.15.0   # or resolve the current one: TAG=$(gh release view --json tagName -q .tagName)
 PLATFORM=macos   # linux | windows
 case "$PLATFORM" in
   macos)   LIB=libluciola_uniffi.dylib ;;
@@ -108,3 +108,13 @@ crashes at startup.
   `b5af05b6e28655c7ad27b2610cf5e62c16e0ade628b7138a4b2c1cb66911c108`) and the
   3-line merged `SHA256SUMS`, alongside `LuciolaUniFFI-0.13.1.zip`. Verified by
   downloading the published files back and re-hashing them against the manifest.
+- **`v0.15.0` — current.** Same three assets plus the merged `SHA256SUMS`, read
+  back from the release page and re-hashed:
+  `libluciola_uniffi.dylib` (8,546,832 B, sha256
+  `253bbec13cf3bac933b39ebe39b25e2d7be141d0110533a496870cd064308948`),
+  `libluciola_uniffi.so` (10,247,600 B,
+  `cde19f073ebe871e0f817372d4b621847f92cee68aac22cb4854311287c63f21`),
+  `luciola_uniffi.dll` (8,569,856 B,
+  `0315094891ae9e269142cb5470664a4d31397f1f1aede17ca949a9434c5bf21e`) and
+  `SHA256SUMS` (344 B, `97f4d533384c6b71d7fd9944aa35feef33758ea5d3405b4cbf55b389742efb09`),
+  alongside `LuciolaUniFFI-0.15.0.zip` (34,680,576 B).

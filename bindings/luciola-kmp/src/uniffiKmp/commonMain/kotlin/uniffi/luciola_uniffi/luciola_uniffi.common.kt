@@ -2770,6 +2770,31 @@ public sealed class WanFfiException: kotlin.Exception() {
 
 
 /**
+ * Failure to derive a static (identity-derived) WAN link secret.
+ */
+public sealed class WanLinkFfiException: kotlin.Exception() {
+    
+    /**
+     * The seed or the peer key is unusable (wrong length, not a curve point,
+     * or a small-order point that yields an all-zero shared secret).
+     */
+    public class BadInput(
+        /**
+         * Engine detail, safe to log: it names the shape, never the bytes.
+         */
+        public val `detail`: kotlin.String,
+    ) : WanLinkFfiException() {
+        override val message: String
+            get() = "detail=${ `detail` }"
+    }
+    
+}
+
+
+
+
+
+/**
  * Callback interface receiving lifecycle and message events from [`SecureHub`].
  */
 public interface HubEventListener {
@@ -3021,6 +3046,17 @@ public expect fun `defaultRaceCandidates`(`addresses`: List<kotlin.String>): Lis
  * Derive a deterministic Cloudflare Worker rendezvous room ID from two public keys and an optional PSK.
  */
 public expect fun `deriveRendezvousRoomId`(`myPk`: kotlin.String, `peerPk`: kotlin.String, `psk`: kotlin.String?, `epoch`: kotlin.ULong?): kotlin.String
+
+/**
+ * Derive the static WAN rendezvous PSK shared with `peer_public_key`.
+ *
+ * Any pair of devices that hold each other's Ed25519 public keys (i.e. that
+ * are paired) derives the same 32 bytes without exchanging anything, so a
+ * trusted peer can meet across networks without a fresh invite. The secret is
+ * key material: keep it in memory, never log it.
+ */
+@Throws(WanLinkFfiException::class)
+public expect fun `deriveWanLinkPsk`(`identitySeed`: kotlin.ByteArray, `peerPublicKey`: kotlin.ByteArray): kotlin.ByteArray
 
 /**
  * Every code in the error contract, in a stable order. Use this to validate

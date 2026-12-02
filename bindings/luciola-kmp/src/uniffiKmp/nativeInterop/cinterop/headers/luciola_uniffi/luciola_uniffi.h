@@ -466,6 +466,8 @@ RustBuffer uniffi_luciola_uniffi_fn_func_default_race_candidates(RustBuffer addr
 );
 RustBuffer uniffi_luciola_uniffi_fn_func_derive_rendezvous_room_id(RustBuffer myPk, RustBuffer peerPk, RustBuffer psk, RustBuffer epoch, UniffiRustCallStatus *_Nonnull out_status
 );
+RustBuffer uniffi_luciola_uniffi_fn_func_derive_wan_link_psk(RustBuffer identitySeed, RustBuffer peerPublicKey, UniffiRustCallStatus *_Nonnull out_status
+);
 RustBuffer uniffi_luciola_uniffi_fn_func_error_codes(UniffiRustCallStatus *_Nonnull out_status
     
 );
@@ -680,6 +682,9 @@ int16_t uniffi_luciola_uniffi_checksum_func_default_race_candidates(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_derive_rendezvous_room_id(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_func_derive_wan_link_psk(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_error_codes(void

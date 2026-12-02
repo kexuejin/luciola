@@ -1808,6 +1808,8 @@ internal val UniffiVTableCallbackInterfaceTransferListenerUniffiByValue.`uniffiF
 
 
 
+
+
 internal object UniffiLib {
     init {
             uniffiCallbackInterfaceHubEventListener.register(this)
@@ -2835,6 +2837,15 @@ internal object UniffiLib {
         `epoch`,
         uniffiCallStatus,
     )
+    fun uniffi_luciola_uniffi_fn_func_derive_wan_link_psk(
+        `identitySeed`: RustBufferByValue,
+        `peerPublicKey`: RustBufferByValue,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_func_derive_wan_link_psk(
+        `identitySeed`,
+        `peerPublicKey`,
+        uniffiCallStatus,
+    )
     fun uniffi_luciola_uniffi_fn_func_error_codes(
         uniffiCallStatus: UniffiRustCallStatus,
     ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_func_error_codes(
@@ -3537,6 +3548,9 @@ internal object UniffiLib {
     )
     fun uniffi_luciola_uniffi_checksum_func_derive_rendezvous_room_id(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_func_derive_rendezvous_room_id(
+    )
+    fun uniffi_luciola_uniffi_checksum_func_derive_wan_link_psk(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_func_derive_wan_link_psk(
     )
     fun uniffi_luciola_uniffi_checksum_func_error_codes(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_func_error_codes(
@@ -7964,6 +7978,44 @@ public object FfiConverterTypeWanFfiError : FfiConverterRustBuffer<WanFfiExcepti
 
 
 
+public object WanLinkFfiExceptionErrorHandler : UniffiRustCallStatusErrorHandler<WanLinkFfiException> {
+    override fun lift(errorBuf: RustBufferByValue): WanLinkFfiException = FfiConverterTypeWanLinkFfiError.lift(errorBuf)
+}
+
+public object FfiConverterTypeWanLinkFfiError : FfiConverterRustBuffer<WanLinkFfiException> {
+    override fun read(buf: ByteBuffer): WanLinkFfiException {
+        return when (buf.getInt()) {
+            1 -> WanLinkFfiException.BadInput(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: WanLinkFfiException): ULong {
+        return when (value) {
+            is WanLinkFfiException.BadInput -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`detail`)
+            )
+        }
+    }
+
+    override fun write(value: WanLinkFfiException, buf: ByteBuffer) {
+        when (value) {
+            is WanLinkFfiException.BadInput -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`detail`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
 
 
 // Put the implementation in an object so we don't pollute the top-level namespace
@@ -9321,6 +9373,25 @@ public actual fun `deriveRendezvousRoomId`(`myPk`: kotlin.String, `peerPk`: kotl
             FfiConverterString.lower(`peerPk`),
             FfiConverterOptionalString.lower(`psk`),
             FfiConverterOptionalULong.lower(`epoch`),
+            uniffiRustCallStatus,
+        )
+    })
+}
+
+/**
+ * Derive the static WAN rendezvous PSK shared with `peer_public_key`.
+ *
+ * Any pair of devices that hold each other's Ed25519 public keys (i.e. that
+ * are paired) derives the same 32 bytes without exchanging anything, so a
+ * trusted peer can meet across networks without a fresh invite. The secret is
+ * key material: keep it in memory, never log it.
+ */
+@Throws(WanLinkFfiException::class)
+public actual fun `deriveWanLinkPsk`(`identitySeed`: kotlin.ByteArray, `peerPublicKey`: kotlin.ByteArray): kotlin.ByteArray {
+    return FfiConverterByteArray.lift(uniffiRustCallWithError(WanLinkFfiExceptionErrorHandler) { uniffiRustCallStatus ->
+        UniffiLib.uniffi_luciola_uniffi_fn_func_derive_wan_link_psk(
+            FfiConverterByteArray.lower(`identitySeed`),
+            FfiConverterByteArray.lower(`peerPublicKey`),
             uniffiRustCallStatus,
         )
     })

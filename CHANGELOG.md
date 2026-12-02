@@ -38,7 +38,7 @@ primary one is cited.
 > - `@luciola/core` **remains unpublished on npm** (registry returns 404) — for
 >   Node, build `bindings/luciola-node` from source.
 
-## [Unreleased]
+## [0.16.0] - 2026-12-02
 
 ### Added
 - `wan::link::derive_wan_link_psk` — the static (identity-derived) WAN link
@@ -53,6 +53,17 @@ primary one is cited.
   re-implementation in any shell cannot drift silently.
 - `curve25519-dalek` as a workspace dependency (Edwards → Montgomery conversion
   for the peer's identity key).
+
+### Changed
+- Regenerated the KMP (`bindings/luciola-kmp/src/uniffiKmp/`) and Swift
+  (`bindings/luciola-swift/`) bindings in the same change as the new export, per
+  AGENTS §3 — an artifact whose bindings predate the crate is exactly how a phone
+  ends up silently running the old engine.
+- Version homes (workspace `Cargo.toml`, `bindings/luciola-kmp/build.gradle.kts`,
+  `bindings/luciola-node/package.json`) all at `0.16.0`. Maven Central is still
+  blocked by the organization quota until 2027-01-01; Kotlin/JVM consumers use
+  `scripts/publish-maven-local.sh` for **this** version, and Central remains at
+  0.11.0 until it reopens.
 
 
 ## [0.15.0] - 2026-12-01

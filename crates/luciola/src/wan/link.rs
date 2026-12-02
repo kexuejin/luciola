@@ -74,7 +74,9 @@ fn edwards_to_montgomery(public_key: &[u8]) -> Result<x25519_dalek::PublicKey, W
     let point = CompressedEdwardsY(bytes)
         .decompress()
         .ok_or(WanLinkError::BadPeerPoint)?;
-    Ok(x25519_dalek::PublicKey::from(point.to_montgomery().to_bytes()))
+    Ok(x25519_dalek::PublicKey::from(
+        point.to_montgomery().to_bytes(),
+    ))
 }
 
 /// Derive the static rendezvous PSK shared by `identity_seed`'s owner and the
@@ -189,10 +191,13 @@ mod tests {
             Err(WanLinkError::BadPeerKey(16))
         );
         // 0x02 is not a square on the curve: no valid x exists for that y.
-        assert!(matches!(
-            derive_wan_link_psk(&a.seed, &[0x02u8; 32]),
-            Err(WanLinkError::BadPeerPoint)
-        ), "expected the point check to reject y=2");
+        assert!(
+            matches!(
+                derive_wan_link_psk(&a.seed, &[0x02u8; 32]),
+                Err(WanLinkError::BadPeerPoint)
+            ),
+            "expected the point check to reject y=2"
+        );
         // The identity point (y = 1, sign 0) is small order: X25519 on it is
         // the all-zero shared secret.
         let mut small = [0u8; 32];

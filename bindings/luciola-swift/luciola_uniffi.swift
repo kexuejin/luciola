@@ -7023,6 +7023,92 @@ extension WanFfiError: Foundation.LocalizedError {
 
 
 
+/**
+ * Failure to derive a static (identity-derived) WAN link secret.
+ */
+public enum WanLinkFfiError: Swift.Error {
+
+    
+    
+    /**
+     * The seed or the peer key is unusable (wrong length, not a curve point,
+     * or a small-order point that yields an all-zero shared secret).
+     */
+    case BadInput(
+        /**
+         * Engine detail, safe to log: it names the shape, never the bytes.
+         */detail: String
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWanLinkFfiError: FfiConverterRustBuffer {
+    typealias SwiftType = WanLinkFfiError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WanLinkFfiError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .BadInput(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: WanLinkFfiError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .BadInput(detail):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(detail, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWanLinkFfiError_lift(_ buf: RustBuffer) throws -> WanLinkFfiError {
+    return try FfiConverterTypeWanLinkFfiError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWanLinkFfiError_lower(_ value: WanLinkFfiError) -> RustBuffer {
+    return FfiConverterTypeWanLinkFfiError.lower(value)
+}
+
+
+extension WanLinkFfiError: Equatable, Hashable {}
+
+
+
+
+extension WanLinkFfiError: Foundation.LocalizedError {
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+}
+
+
+
+
+
 
 
 /**
@@ -8571,6 +8657,22 @@ public func deriveRendezvousRoomId(myPk: String, peerPk: String, psk: String?, e
 })
 }
 /**
+ * Derive the static WAN rendezvous PSK shared with `peer_public_key`.
+ *
+ * Any pair of devices that hold each other's Ed25519 public keys (i.e. that
+ * are paired) derives the same 32 bytes without exchanging anything, so a
+ * trusted peer can meet across networks without a fresh invite. The secret is
+ * key material: keep it in memory, never log it.
+ */
+public func deriveWanLinkPsk(identitySeed: Data, peerPublicKey: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeWanLinkFfiError_lift) {
+    uniffi_luciola_uniffi_fn_func_derive_wan_link_psk(
+        FfiConverterData.lower(identitySeed),
+        FfiConverterData.lower(peerPublicKey),$0
+    )
+})
+}
+/**
  * Every code in the error contract, in a stable order. Use this to validate
  * that a host handles the full set (and to detect a newer engine).
  */
@@ -8997,6 +9099,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_func_derive_rendezvous_room_id() != 8384) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_func_derive_wan_link_psk() != 15633) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_func_error_codes() != 47804) {

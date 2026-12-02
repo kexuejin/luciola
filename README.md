@@ -69,27 +69,30 @@ node server.js       # then open http://localhost:3000
 
 ## Quick Start
 
-> **Released 0.13.1 (2026-12-01).** All seven crates are on crates.io at `0.13.1`
+> **Released 0.15.0 (2026-12-01).** All eight crates are on crates.io at `0.15.0`,
 > and the iOS xcframework plus the three desktop native libraries are attached to
-> tag `v0.13.1`. `0.13.1` is `0.13.0` plus one Windows-only fix: a build with
-> `debug-assertions` panicked while creating the dual-stack WAN UDP socket, while
-> release binaries were fine. On top of the `0.12.0` line (WAN message data plane,
-> file-transfer driver, multi-peer hub, explicit route policy, standalone WAN
-> tunnel), the `0.13.x` line adds the blocking bounded duplex byte stream
-> `connect_wan_stream` / `WanDataStream` and `WanFfiError::Timeout` to the
-> **uniffi (KMP / Swift)** surface, plus ±1-window rendezvous epoch realignment in
-> `luciola::wan::connect_wan`. Kotlin/Swift callers that match `WanFfiError`
-> exhaustively must handle `Timeout`, and bindings must be regenerated — see
-> [docs/UPGRADING.md](docs/UPGRADING.md) §0.13.x.
+> tag `v0.15.0` (`LuciolaUniFFI-0.15.0.zip`, `libluciola_uniffi.{dylib,so}`,
+> `luciola_uniffi.dll`, `SHA256SUMS`, read back from the release page).
+> `0.15.0` adds the self-hosted Rust signalling/relay server
+> `luciola-signaling`, wire-compatible with the Cloudflare Worker; a
+> `luciola-cli doctor` one-command environment diagnostic; a `cargo-fuzz` suite
+> over the protocol parsers; and UniFFI/Node alignment on `WanConfig.proxy`,
+> `ConfirmationCodeChallenge` and `ReplayGuard`, with `connectWanStream` /
+> `createWanDuplex` on the Node side. The `0.14.0` line under it (no public API
+> removed) added the replay guard, six-character confirmation codes, four-state
+> link health, WAN edge DNS filtering plus endpoint-pool racing, and sleep/wake
+> detection. An API change regenerates the bindings: a stale binding against a
+> new native library fails on the embedded metadata checksum. See
+> [CHANGELOG.md](CHANGELOG.md) §0.15.0 and
+> [docs/UPGRADING.md](docs/UPGRADING.md) §0.13.x for the last shape change.
 >
 > **Maven Central still serves `0.11.0`, and cannot serve anything new until
-> 2027-01-01**: the `0.12.0`, `0.13.0` and `0.13.1` uploads were all accepted by
-> the Portal and then blocked by the organization's monthly release-size quota,
-> whose reset the API now reports as 2027-01-01. For Kotlin/JVM in the meantime,
-> publish locally (`scripts/publish-maven-local.sh`, which produces `0.13.1`) and
-> use `mavenLocal()` in a throwaway verification project, or stay on the published
-> `0.11.0`. `@luciola/core` is still source-only on npm. See
-> [CHANGELOG.md](CHANGELOG.md) §0.13.1.
+> 2027-01-01**: every upload since `0.12.0` was accepted by the Portal and then
+> blocked by the organization's monthly release-size quota, whose reset the API
+> reports as 2027-01-01. For Kotlin/JVM in the meantime, publish locally
+> (`scripts/publish-maven-local.sh`, which produces `0.15.0`) and use
+> `mavenLocal()` in a throwaway verification project, or stay on the published
+> `0.11.0`. `@luciola/core` is still source-only on npm.
 
 ### Install
 
@@ -101,10 +104,11 @@ implementation("io.github.kexuejin:luciola:0.11.0") // root coordinate; the andr
 ```
 
 ```toml
-# Rust — crates.io (all seven crates at 0.13.1)
-luciola = "0.13.1"        # engine, secure channels, trust primitives
-luciola-tunnel = "0.13.1" # mux v2 forwarding (the tunnel section below)
-# CLI: cargo install luciola-cli --version 0.13.1
+# Rust — crates.io (all eight crates at 0.15.0)
+luciola = "0.15.0"           # engine, secure channels, trust primitives
+luciola-tunnel = "0.15.0"    # mux v2 forwarding (the tunnel section below)
+luciola-signaling = "0.15.0" # self-hosted signalling + blind relay server
+# CLI: cargo install luciola-cli --version 0.15.0
 ```
 
 - **Node.js** — `@luciola/core` is not on npm; build `bindings/luciola-node` from source (see [Node.js](#nodejs--electron)).
@@ -134,13 +138,13 @@ luciola-tunnel = "0.13.1" # mux v2 forwarding (the tunnel section below)
 > `io.github.kexuejin:luciola:0.11.0`; do **not** add `mavenLocal()` to a
 > normal consumer — a stale local build can silently shadow the artifact.
 
-> **Since 0.11.0 (`0.12.0` and `0.13.1` on crates.io):** the uniffi (KMP/Swift)
-> and Node surfaces now carry the WAN message data plane, file transfer and
-> tunnel sessions, and `0.13.0` adds `connect_wan_stream` / `WanDataStream` /
-> `WanFfiError::Timeout` on the uniffi (KMP/Swift) surface. The "Rust-core + CLI
-> only" restriction above describes the published 0.11.0 line. The Maven
-> coordinate is the one thing that has not moved past it — see the release note
-> above.
+> **Since 0.11.0 (crates.io now at `0.15.0`):** the uniffi (KMP/Swift) and Node
+> surfaces now carry the WAN message data plane, file transfer and tunnel
+> sessions; `0.13.0` added `connect_wan_stream` / `WanDataStream` /
+> `WanFfiError::Timeout` on the uniffi surface, and `0.15.0` brought
+> `connectWanStream` / `createWanDuplex` to Node. The "Rust-core + CLI only"
+> restriction above describes the published 0.11.0 line. The Maven coordinate is
+> the one thing that has not moved past it — see the release note above.
 
 > **Previous release 0.10.0** (2026-11-05) carried the structured error
 > taxonomy and the transfer CLI. Breaking changes in 0.11.0 (WAN handshake,
@@ -260,9 +264,10 @@ Consumers verify both the sha256 and the 85-entry UniFFI checksum against the
 published bindings. See [docs/DESKTOP-NATIVE-RELEASE.md](docs/DESKTOP-NATIVE-RELEASE.md).
 `v0.11.0`, `v0.12.0` and `v0.13.0` shipped **without** desktop native assets — the
 upload step failed on a manifest path collision (`HTTP 400: Bad Content-Length` on a
-zero-byte file), not on a transport problem. Fixed in 0.13.1, and `v0.13.1` carries
-all three libraries plus the merged `SHA256SUMS`; the assets are attached flat by
-basename, so download them with `gh release download v0.13.1 --pattern 'libluciola_uniffi.dylib'`.
+zero-byte file), not on a transport problem. Fixed in 0.13.1, and every release
+since (`v0.15.0` is current) carries all three libraries plus the merged
+`SHA256SUMS`; the assets are attached flat by basename, so download them with
+`gh release download v0.15.0 --pattern 'libluciola_uniffi.dylib'`.
 
 ## Documentation
 
