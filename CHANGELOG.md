@@ -28,7 +28,7 @@ primary one is cited.
 >   organization release-size quota. A `GitHubPackages` repository target and
 >   `scripts/publish-github-packages.sh` are now available as an opt-in mirror.
 > - **iOS — `LuciolaUniFFI-0.16.0.zip`** (sha256
->   `349826fdef24cc9081ef14b86c788390011cf184bbc0112e5cf2accfd2a34b51`) and
+>   `89c0524e26a711ec2563c1a0b04ac05c4c60fea4b72e31f40ad021b47fe725ee`) and
 >   `LuciolaUniFFI-0.16.0.zip.sha256` are attached to tag `v0.16.0` and wired
 >   into root `Package.swift` for SwiftPM consumption.
 > - **Desktop native libraries — `v0.16.0`.** `libluciola_uniffi.dylib`,
