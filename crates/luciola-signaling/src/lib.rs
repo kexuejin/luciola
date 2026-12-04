@@ -1605,6 +1605,7 @@ mod tests {
             product: "TestRelay".into(),
             device_name: "HomeMac".into(),
             data_dir: dir_home.clone(),
+            identity_seed: None,
             discovery_port: 0,
             tcp_port: 0,
             transport: policy(),
@@ -1616,6 +1617,7 @@ mod tests {
             product: "TestRelay".into(),
             device_name: "RoamingPhone".into(),
             data_dir: dir_phone.clone(),
+            identity_seed: None,
             discovery_port: 0,
             tcp_port: 0,
             transport: policy(),
@@ -1627,6 +1629,7 @@ mod tests {
             product: "TestRelay".into(),
             device_name: "Stranger".into(),
             data_dir: dir_stranger.clone(),
+            identity_seed: None,
             discovery_port: 0,
             tcp_port: 0,
             transport: policy(),
@@ -1697,6 +1700,37 @@ mod tests {
         .await
         .expect("phone must receive WAN reply");
         assert_eq!(reply, b"home-reply-over-wan");
+
+        // 4. Phone opens a duplex NodeStream over the same WAN session; home receives StreamOpened.
+        let mut phone_stream = phone
+            .open_stream(&fp_home, "firefly-wire")
+            .await
+            .expect("phone open_stream over WAN");
+        assert_eq!(phone_stream.route(), NodeRoute::WanRelay);
+        phone_stream.write_all(b"wan-stream-request").await.unwrap();
+        phone_stream.shutdown().await.unwrap();
+
+        let mut home_stream = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(ev) = home_rx.recv().await {
+                if let NodeEvent::StreamOpened(s) = ev {
+                    return s;
+                }
+            }
+            panic!("home event stream closed");
+        })
+        .await
+        .expect("home must receive StreamOpened over WAN");
+        assert_eq!(home_stream.peer_fingerprint(), fp_phone);
+        assert_eq!(home_stream.label(), "firefly-wire");
+        let mut req_buf = Vec::new();
+        home_stream.read_to_end(&mut req_buf).await.unwrap();
+        assert_eq!(req_buf, b"wan-stream-request");
+        home_stream.write_all(b"wan-stream-ack").await.unwrap();
+        home_stream.shutdown().await.unwrap();
+
+        let mut ack_buf = Vec::new();
+        phone_stream.read_to_end(&mut ack_buf).await.unwrap();
+        assert_eq!(ack_buf, b"wan-stream-ack");
 
         home.shutdown().await;
         phone.shutdown().await;

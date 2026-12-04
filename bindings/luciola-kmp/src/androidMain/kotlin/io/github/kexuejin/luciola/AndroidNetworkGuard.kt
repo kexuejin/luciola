@@ -14,6 +14,7 @@ import uniffi.luciola_uniffi.NodeConfigDto
 import uniffi.luciola_uniffi.NodeEventListener
 import uniffi.luciola_uniffi.NodePeerSnapshotDto
 import uniffi.luciola_uniffi.NodeRouteKind
+import uniffi.luciola_uniffi.NodeStream
 import uniffi.luciola_uniffi.NodeTransportPolicyDto
 import uniffi.luciola_uniffi.TrustLevel
 import uniffi.luciola_uniffi.defaultSeamlessTransportPolicy
@@ -181,11 +182,13 @@ class AndroidLuciolaNode(
     product: String,
     deviceName: String,
     dataDir: File = File(context.applicationContext.filesDir, "luciola"),
+    identitySeed: ByteArray? = null,
     discoveryPort: UShort = 17878u,
     tcpPort: UShort = 0u,
     initialPolicy: NodeTransportPolicyDto = defaultSeamlessTransportPolicy(),
     private val onPeerChanged: (NodePeerSnapshotDto) -> Unit,
     private val onMessage: (fingerprint: String, route: NodeRouteKind, payload: ByteArray) -> Unit,
+    private val onStreamOpened: ((NodeStream) -> Unit)? = null,
     private val onHealthChanged: ((code: String, detail: String) -> Unit)? = null,
 ) : AutoCloseable {
 
@@ -218,6 +221,7 @@ class AndroidLuciolaNode(
                 product = product,
                 deviceName = deviceName,
                 dataDir = dataDir.absolutePath,
+                identitySeed = identitySeed,
                 discoveryPort = discoveryPort,
                 tcpPort = tcpPort,
                 transport = initialPolicy,
@@ -229,6 +233,12 @@ class AndroidLuciolaNode(
 
                 override fun onMessage(fingerprint: String, route: NodeRouteKind, payload: ByteArray) {
                     mainHandler.post { onMessage(fingerprint, route, payload) }
+                }
+
+                override fun onStreamOpened(stream: NodeStream) {
+                    // Delivered on the background callback thread so callers can dispatch
+                    // blocking stream reads onto an IO worker without blocking the main looper.
+                    onStreamOpened?.invoke(stream) ?: stream.shutdown()
                 }
 
                 override fun onHealthChanged(code: String, detail: String) {
@@ -268,6 +278,10 @@ class AndroidLuciolaNode(
     fun connectPeer(fingerprint: String): NodeRouteKind = node.connectPeer(fingerprint)
 
     fun send(fingerprint: String, payload: ByteArray): NodeRouteKind = node.send(fingerprint, payload)
+
+    fun openStream(fingerprint: String, label: String): NodeStream = node.openStream(fingerprint, label)
+
+    fun peerRoute(fingerprint: String): NodeRouteKind = node.peerRoute(fingerprint)
 
     fun peers(): List<NodePeerSnapshotDto> = node.peers()
 

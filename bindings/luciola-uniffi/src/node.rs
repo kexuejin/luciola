@@ -7,6 +7,10 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
+use zeroize::Zeroizing;
 
 use crate::{wan_runtime, CallbackDispatcher, TrustLevel};
 
@@ -116,6 +120,9 @@ pub struct NodeConfigDto {
     pub device_name: String,
     /// Directory where `identity.seed`, `trust_store.json`, and `peer_addrs.json` live.
     pub data_dir: String,
+    /// Optional existing 32-byte Ed25519 identity seed managed by the host app.
+    /// When `None`, loads or generates `data_dir/identity.seed`.
+    pub identity_seed: Option<Vec<u8>>,
     /// UDP discovery port (`0` = ephemeral, useful in tests).
     pub discovery_port: u16,
     /// TCP listener port (`0` = ephemeral).
@@ -202,6 +209,12 @@ pub enum NodeFfiError {
         /// Underlying send error message.
         detail: String,
     },
+    /// A blocking stream read or write timed out.
+    #[error("operation timed out: {detail}")]
+    Timeout {
+        /// Context about the timed-out operation.
+        detail: String,
+    },
     /// The node has already been shut down.
     #[error("node has been shut down")]
     Closed,
@@ -227,6 +240,141 @@ impl From<luciola::node::NodeError> for NodeFfiError {
     }
 }
 
+/// Multiplexed, flow-controlled full-duplex byte stream opened over a
+/// [`LuciolaNode`] peer session.
+///
+/// Read and write halves are synchronized independently so callers may pump
+/// inbound reads on one thread while writing outbound frames on another.
+#[derive(uniffi::Object)]
+pub struct NodeStream {
+    peer_fingerprint: String,
+    route: NodeRouteKind,
+    label: String,
+    stream_id: u32,
+    is_initiator: bool,
+    reader: tokio::sync::Mutex<ReadHalf<luciola::node::NodeStream>>,
+    writer: tokio::sync::Mutex<Option<WriteHalf<luciola::node::NodeStream>>>,
+}
+
+impl NodeStream {
+    fn from_core(stream: luciola::node::NodeStream) -> Self {
+        let peer_fingerprint = stream.peer_fingerprint().to_string();
+        let route = stream.route().into();
+        let label = stream.label().to_string();
+        let stream_id = stream.stream_id();
+        let is_initiator = stream.is_initiator();
+        let (read_half, write_half) = tokio::io::split(stream);
+        Self {
+            peer_fingerprint,
+            route,
+            label,
+            stream_id,
+            is_initiator,
+            reader: tokio::sync::Mutex::new(read_half),
+            writer: tokio::sync::Mutex::new(Some(write_half)),
+        }
+    }
+}
+
+#[uniffi::export]
+impl NodeStream {
+    /// Verified `sha256:<hex>` fingerprint of the remote peer.
+    pub fn peer_fingerprint(&self) -> String {
+        self.peer_fingerprint.clone()
+    }
+
+    /// Transport route the underlying session was established on.
+    pub fn route(&self) -> NodeRouteKind {
+        self.route
+    }
+
+    /// Application-defined stream label (e.g. `"wire"`, `"file"`, `"screen"`).
+    pub fn label(&self) -> String {
+        self.label.clone()
+    }
+
+    /// Multiplexed stream identifier unique within the peer session.
+    pub fn stream_id(&self) -> u32 {
+        self.stream_id
+    }
+
+    /// `true` if opened locally via [`LuciolaNode::open_stream`]; `false` if accepted remotely.
+    pub fn is_initiator(&self) -> bool {
+        self.is_initiator
+    }
+
+    /// Read up to `max_bytes` bytes (clamped to `[1, 1 MiB]`).
+    ///
+    /// Returns an empty `Vec` on clean EOF. Pass `timeout_ms == 0` to wait
+    /// indefinitely until bytes arrive or the stream closes.
+    pub fn read(&self, max_bytes: u32, timeout_ms: u64) -> Result<Vec<u8>, NodeFfiError> {
+        let cap = (max_bytes as usize).clamp(1, 1024 * 1024);
+        wan_runtime().block_on(async {
+            let mut reader = self.reader.lock().await;
+            let mut buf = vec![0u8; cap];
+            let fut = reader.read(&mut buf);
+            let res = if timeout_ms > 0 {
+                match tokio::time::timeout(Duration::from_millis(timeout_ms), fut).await {
+                    Ok(r) => r,
+                    Err(_) => {
+                        return Err(NodeFfiError::Timeout {
+                            detail: format!("stream read timed out after {timeout_ms} ms"),
+                        })
+                    }
+                }
+            } else {
+                fut.await
+            };
+            let n = res.map_err(|e| NodeFfiError::Io {
+                detail: e.to_string(),
+            })?;
+            buf.truncate(n);
+            Ok(buf)
+        })
+    }
+
+    /// Write all bytes in `data` to the stream (respecting credit backpressure).
+    ///
+    /// Pass `deadline_ms == 0` to wait without a timeout.
+    pub fn write(&self, data: Vec<u8>, deadline_ms: u64) -> Result<(), NodeFfiError> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        wan_runtime().block_on(async {
+            let mut guard = self.writer.lock().await;
+            let Some(writer) = guard.as_mut() else {
+                return Err(NodeFfiError::Closed);
+            };
+            let fut = writer.write_all(&data);
+            let res = if deadline_ms > 0 {
+                match tokio::time::timeout(Duration::from_millis(deadline_ms), fut).await {
+                    Ok(r) => r,
+                    Err(_) => {
+                        return Err(NodeFfiError::Timeout {
+                            detail: format!("stream write timed out after {deadline_ms} ms"),
+                        })
+                    }
+                }
+            } else {
+                fut.await
+            };
+            res.map_err(|e| NodeFfiError::SendFailed {
+                detail: e.to_string(),
+            })
+        })
+    }
+
+    /// Send clean EOF on the outbound half of this stream.
+    pub fn shutdown(&self) {
+        wan_runtime().block_on(async {
+            let mut guard = self.writer.lock().await;
+            if let Some(mut writer) = guard.take() {
+                let _ = writer.shutdown().await;
+            }
+        });
+    }
+}
+
 /// Callback listener invoked on a dedicated OS thread for [`LuciolaNode`] events.
 #[uniffi::export(callback_interface)]
 pub trait NodeEventListener: Send + Sync {
@@ -234,6 +382,8 @@ pub trait NodeEventListener: Send + Sync {
     fn on_peer_changed(&self, peer: NodePeerSnapshotDto);
     /// An authenticated, encrypted application payload arrived from `fingerprint`.
     fn on_message(&self, fingerprint: String, route: NodeRouteKind, payload: Vec<u8>);
+    /// A locally Full-trusted peer opened a multiplexed duplex [`NodeStream`].
+    fn on_stream_opened(&self, stream: Arc<NodeStream>);
     /// Diagnostic / health state transition (e.g. discovery bind recovery or mailbox state).
     fn on_health_changed(&self, code: String, detail: String);
 }
@@ -302,10 +452,23 @@ impl LuciolaNode {
         config: NodeConfigDto,
         listener: Box<dyn NodeEventListener>,
     ) -> Result<Self, NodeFfiError> {
+        let identity_seed = match config.identity_seed {
+            Some(bytes) => {
+                let arr: [u8; 32] =
+                    bytes
+                        .try_into()
+                        .map_err(|_| NodeFfiError::InvalidArgument {
+                            detail: "identity_seed must be exactly 32 bytes".into(),
+                        })?;
+                Some(Zeroizing::new(arr))
+            }
+            None => None,
+        };
         let core_cfg = luciola::node::NodeConfig {
             product: config.product,
             device_name: config.device_name,
             data_dir: PathBuf::from(config.data_dir),
+            identity_seed,
             discovery_port: config.discovery_port,
             tcp_port: config.tcp_port,
             transport: config.transport.into(),
@@ -335,6 +498,10 @@ impl LuciolaNode {
                     } => {
                         let route_kind: NodeRouteKind = route.into();
                         cb.dispatch(move || l.on_message(fingerprint, route_kind, payload));
+                    }
+                    luciola::node::NodeEvent::StreamOpened(stream) => {
+                        let wrapped = Arc::new(NodeStream::from_core(stream));
+                        cb.dispatch(move || l.on_stream_opened(wrapped));
                     }
                     luciola::node::NodeEvent::HealthChanged { code, detail } => {
                         cb.dispatch(move || l.on_health_changed(code, detail));
@@ -450,6 +617,29 @@ impl LuciolaNode {
             .map_err(NodeFfiError::from)
     }
 
+    /// Open a multiplexed, flow-controlled full-duplex [`NodeStream`] to a
+    /// locally Full-trusted peer (automatically connecting over LAN, Overlay,
+    /// or WAN if disconnected).
+    pub fn open_stream(
+        &self,
+        fingerprint: String,
+        label: String,
+    ) -> Result<Arc<NodeStream>, NodeFfiError> {
+        let node = self.core()?;
+        let core_stream = wan_runtime()
+            .block_on(node.open_stream(&fingerprint, &label))
+            .map_err(NodeFfiError::from)?;
+        Ok(Arc::new(NodeStream::from_core(core_stream)))
+    }
+
+    /// Current active route for `fingerprint` (`Offline` when disconnected).
+    pub fn peer_route(&self, fingerprint: String) -> NodeRouteKind {
+        let Ok(node) = self.core() else {
+            return NodeRouteKind::Offline;
+        };
+        node.peer_route(&fingerprint).into()
+    }
+
     /// Snapshot of all locally trusted peers and their current route state.
     pub fn peers(&self) -> Vec<NodePeerSnapshotDto> {
         let Ok(node) = self.core() else {
@@ -486,6 +676,7 @@ mod tests {
     struct TestEvents {
         peers: Mutex<Vec<NodePeerSnapshotDto>>,
         messages: Mutex<Vec<(String, NodeRouteKind, Vec<u8>)>>,
+        streams: Mutex<Vec<Arc<NodeStream>>>,
     }
 
     struct Sink(Arc<TestEvents>);
@@ -500,6 +691,9 @@ mod tests {
                 .unwrap()
                 .push((fingerprint, route, payload));
         }
+        fn on_stream_opened(&self, stream: Arc<NodeStream>) {
+            self.0.streams.lock().unwrap().push(stream);
+        }
         fn on_health_changed(&self, _code: String, _detail: String) {}
     }
 
@@ -513,11 +707,15 @@ mod tests {
         let ev_a = Arc::new(TestEvents::default());
         let ev_b = Arc::new(TestEvents::default());
 
+        let custom_seed = vec![0x77u8; 32];
+        let expected_id = luciola::trust::identity_from_seed(&custom_seed);
+
         let node_a = LuciolaNode::start(
             NodeConfigDto {
                 product: "FfiTest".into(),
                 device_name: "HomeMac".into(),
                 data_dir: dir_a.to_string_lossy().into_owned(),
+                identity_seed: Some(custom_seed),
                 discovery_port: 0,
                 tcp_port: 0,
                 transport: default_lan_only_transport_policy(),
@@ -525,12 +723,14 @@ mod tests {
             Box::new(Sink(ev_a.clone())),
         )
         .expect("start node_a");
+        assert_eq!(node_a.fingerprint(), expected_id.fingerprint);
 
         let node_b = LuciolaNode::start(
             NodeConfigDto {
                 product: "FfiTest".into(),
                 device_name: "Mobile".into(),
                 data_dir: dir_b.to_string_lossy().into_owned(),
+                identity_seed: None,
                 discovery_port: 0,
                 tcp_port: 0,
                 transport: default_lan_only_transport_policy(),
@@ -576,7 +776,7 @@ mod tests {
         );
 
         node_a
-            .send(fp_b, b"reply-ffi-node".to_vec())
+            .send(fp_b.clone(), b"reply-ffi-node".to_vec())
             .expect("reply over FFI LuciolaNode");
         let deadline = Instant::now() + Duration::from_secs(3);
         while ev_b.messages.lock().unwrap().is_empty() {
@@ -585,8 +785,62 @@ mod tests {
         }
         assert_eq!(
             ev_b.messages.lock().unwrap()[0],
-            (fp_a, NodeRouteKind::LanDirect, b"reply-ffi-node".to_vec())
+            (
+                fp_a.clone(),
+                NodeRouteKind::LanDirect,
+                b"reply-ffi-node".to_vec()
+            )
         );
+        assert_eq!(node_b.peer_route(fp_a.clone()), NodeRouteKind::LanDirect);
+
+        // Verify multiplexed NodeStream across FFI with 5 MiB (> 4 MiB window).
+        let client_stream = node_b
+            .open_stream(fp_a.clone(), "wire".into())
+            .expect("open_stream");
+        assert_eq!(client_stream.label(), "wire");
+        assert!(client_stream.is_initiator());
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let server_stream = loop {
+            if let Some(s) = ev_a.streams.lock().unwrap().pop() {
+                break s;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "node_a must receive StreamOpened"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(server_stream.peer_fingerprint(), fp_b);
+        assert_eq!(server_stream.label(), "wire");
+        assert!(!server_stream.is_initiator());
+
+        let big_len = 5 * 1024 * 1024;
+        let big: Vec<u8> = (0..big_len).map(|i| (i % 251) as u8).collect();
+        let writer_stream = Arc::clone(&client_stream);
+        let big_send = big.clone();
+        let write_handle = std::thread::spawn(move || {
+            writer_stream.write(big_send, 10_000).expect("stream write");
+            writer_stream.shutdown();
+        });
+
+        let mut received = Vec::with_capacity(big_len);
+        loop {
+            let chunk = server_stream.read(256 * 1024, 5_000).expect("stream read");
+            if chunk.is_empty() {
+                break;
+            }
+            received.extend_from_slice(&chunk);
+        }
+        write_handle.join().unwrap();
+        assert_eq!(received, big);
+
+        server_stream
+            .write(b"ffi-stream-done".to_vec(), 5_000)
+            .expect("server reply");
+        server_stream.shutdown();
+        let ack = client_stream.read(64, 5_000).expect("client ack read");
+        assert_eq!(ack, b"ffi-stream-done");
 
         node_a.shutdown();
         node_b.shutdown();

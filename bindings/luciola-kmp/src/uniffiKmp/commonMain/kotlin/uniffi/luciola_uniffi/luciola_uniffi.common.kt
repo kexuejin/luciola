@@ -398,6 +398,19 @@ public interface LuciolaNodeInterface {
     public fun `notifyNetworkChanged`()
     
     /**
+     * Open a multiplexed, flow-controlled full-duplex [`NodeStream`] to a
+     * locally Full-trusted peer (automatically connecting over LAN, Overlay,
+     * or WAN if disconnected).
+     */
+    @Throws(NodeFfiException::class)
+    public fun `openStream`(`fingerprint`: kotlin.String, `label`: kotlin.String): NodeStream
+    
+    /**
+     * Current active route for `fingerprint` (`Offline` when disconnected).
+     */
+    public fun `peerRoute`(`fingerprint`: kotlin.String): NodeRouteKind
+    
+    /**
      * Snapshot of all locally trusted peers and their current route state.
      */
     public fun `peers`(): List<NodePeerSnapshotDto>
@@ -491,6 +504,19 @@ public expect open class LuciolaNode: Disposable, LuciolaNodeInterface {
     public override fun `notifyNetworkChanged`()
     
     /**
+     * Open a multiplexed, flow-controlled full-duplex [`NodeStream`] to a
+     * locally Full-trusted peer (automatically connecting over LAN, Overlay,
+     * or WAN if disconnected).
+     */
+    @Throws(NodeFfiException::class)
+    public override fun `openStream`(`fingerprint`: kotlin.String, `label`: kotlin.String): NodeStream
+    
+    /**
+     * Current active route for `fingerprint` (`Offline` when disconnected).
+     */
+    public override fun `peerRoute`(`fingerprint`: kotlin.String): NodeRouteKind
+    
+    /**
      * Snapshot of all locally trusted peers and their current route state.
      */
     public override fun `peers`(): List<NodePeerSnapshotDto>
@@ -548,6 +574,143 @@ public expect open class LuciolaNode: Disposable, LuciolaNodeInterface {
         
     }
     
+}
+
+
+
+
+/**
+ * Multiplexed, flow-controlled full-duplex byte stream opened over a
+ * [`LuciolaNode`] peer session.
+ *
+ * Read and write halves are synchronized independently so callers may pump
+ * inbound reads on one thread while writing outbound frames on another.
+ */
+public interface NodeStreamInterface {
+    
+    /**
+     * `true` if opened locally via [`LuciolaNode::open_stream`]; `false` if accepted remotely.
+     */
+    public fun `isInitiator`(): kotlin.Boolean
+    
+    /**
+     * Application-defined stream label (e.g. `"wire"`, `"file"`, `"screen"`).
+     */
+    public fun `label`(): kotlin.String
+    
+    /**
+     * Verified `sha256:<hex>` fingerprint of the remote peer.
+     */
+    public fun `peerFingerprint`(): kotlin.String
+    
+    /**
+     * Read up to `max_bytes` bytes (clamped to `[1, 1 MiB]`).
+     *
+     * Returns an empty `Vec` on clean EOF. Pass `timeout_ms == 0` to wait
+     * indefinitely until bytes arrive or the stream closes.
+     */
+    @Throws(NodeFfiException::class)
+    public fun `read`(`maxBytes`: kotlin.UInt, `timeoutMs`: kotlin.ULong): kotlin.ByteArray
+    
+    /**
+     * Transport route the underlying session was established on.
+     */
+    public fun `route`(): NodeRouteKind
+    
+    /**
+     * Send clean EOF on the outbound half of this stream.
+     */
+    public fun `shutdown`()
+    
+    /**
+     * Multiplexed stream identifier unique within the peer session.
+     */
+    public fun `streamId`(): kotlin.UInt
+    
+    /**
+     * Write all bytes in `data` to the stream (respecting credit backpressure).
+     *
+     * Pass `deadline_ms == 0` to wait without a timeout.
+     */
+    @Throws(NodeFfiException::class)
+    public fun `write`(`data`: kotlin.ByteArray, `deadlineMs`: kotlin.ULong)
+    
+    public companion object
+}
+
+
+/**
+ * Multiplexed, flow-controlled full-duplex byte stream opened over a
+ * [`LuciolaNode`] peer session.
+ *
+ * Read and write halves are synchronized independently so callers may pump
+ * inbound reads on one thread while writing outbound frames on another.
+ */
+public expect open class NodeStream: Disposable, NodeStreamInterface {
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("ConvertSecondaryConstructorToPrimary")
+    public constructor(noPointer: NoPointer)
+
+    
+
+    override fun destroy()
+    override fun close()
+
+    
+    /**
+     * `true` if opened locally via [`LuciolaNode::open_stream`]; `false` if accepted remotely.
+     */
+    public override fun `isInitiator`(): kotlin.Boolean
+    
+    /**
+     * Application-defined stream label (e.g. `"wire"`, `"file"`, `"screen"`).
+     */
+    public override fun `label`(): kotlin.String
+    
+    /**
+     * Verified `sha256:<hex>` fingerprint of the remote peer.
+     */
+    public override fun `peerFingerprint`(): kotlin.String
+    
+    /**
+     * Read up to `max_bytes` bytes (clamped to `[1, 1 MiB]`).
+     *
+     * Returns an empty `Vec` on clean EOF. Pass `timeout_ms == 0` to wait
+     * indefinitely until bytes arrive or the stream closes.
+     */
+    @Throws(NodeFfiException::class)
+    public override fun `read`(`maxBytes`: kotlin.UInt, `timeoutMs`: kotlin.ULong): kotlin.ByteArray
+    
+    /**
+     * Transport route the underlying session was established on.
+     */
+    public override fun `route`(): NodeRouteKind
+    
+    /**
+     * Send clean EOF on the outbound half of this stream.
+     */
+    public override fun `shutdown`()
+    
+    /**
+     * Multiplexed stream identifier unique within the peer session.
+     */
+    public override fun `streamId`(): kotlin.UInt
+    
+    /**
+     * Write all bytes in `data` to the stream (respecting credit backpressure).
+     *
+     * Pass `deadline_ms == 0` to wait without a timeout.
+     */
+    @Throws(NodeFfiException::class)
+    public override fun `write`(`data`: kotlin.ByteArray, `deadlineMs`: kotlin.ULong)
+    
+
+    
+    public companion object
 }
 
 
@@ -2092,6 +2255,11 @@ public data class NodeConfigDto (
      */
     var `dataDir`: kotlin.String, 
     /**
+     * Optional existing 32-byte Ed25519 identity seed managed by the host app.
+     * When `None`, loads or generates `data_dir/identity.seed`.
+     */
+    var `identitySeed`: kotlin.ByteArray?, 
+    /**
      * UDP discovery port (`0` = ephemeral, useful in tests).
      */
     var `discoveryPort`: kotlin.UShort, 
@@ -2104,6 +2272,34 @@ public data class NodeConfigDto (
      */
     var `transport`: NodeTransportPolicyDto
 ) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other == null || this::class != other::class) return false
+
+        other as NodeConfigDto
+        if (`product` != other.`product`) return false
+        if (`deviceName` != other.`deviceName`) return false
+        if (`dataDir` != other.`dataDir`) return false
+        if (`identitySeed` != null) {
+            if (other.`identitySeed` == null) return false
+            if (!`identitySeed`.contentEquals(other.`identitySeed`)) return false
+        }
+        if (`discoveryPort` != other.`discoveryPort`) return false
+        if (`tcpPort` != other.`tcpPort`) return false
+        if (`transport` != other.`transport`) return false
+
+        return true
+    }
+    override fun hashCode(): Int {
+        var result = `product`.hashCode()
+        result = 31 * result + `deviceName`.hashCode()
+        result = 31 * result + `dataDir`.hashCode()
+        result = 31 * result + (`identitySeed`?.contentHashCode() ?: 0)
+        result = 31 * result + `discoveryPort`.hashCode()
+        result = 31 * result + `tcpPort`.hashCode()
+        result = 31 * result + `transport`.hashCode()
+        return result
+    }
     public companion object
 }
 
@@ -2844,6 +3040,19 @@ public sealed class NodeFfiException: kotlin.Exception() {
     }
     
     /**
+     * A blocking stream read or write timed out.
+     */
+    public class Timeout(
+        /**
+         * Context about the timed-out operation.
+         */
+        public val `detail`: kotlin.String,
+    ) : NodeFfiException() {
+        override val message: String
+            get() = "detail=${ `detail` }"
+    }
+    
+    /**
      * The node has already been shut down.
      */
     public class Closed(
@@ -3314,6 +3523,11 @@ public interface NodeEventListener {
      * An authenticated, encrypted application payload arrived from `fingerprint`.
      */
     public fun `onMessage`(`fingerprint`: kotlin.String, `route`: NodeRouteKind, `payload`: kotlin.ByteArray)
+    
+    /**
+     * A locally Full-trusted peer opened a multiplexed duplex [`NodeStream`].
+     */
+    public fun `onStreamOpened`(`stream`: NodeStream)
     
     /**
      * Diagnostic / health state transition (e.g. discovery bind recovery or mailbox state).

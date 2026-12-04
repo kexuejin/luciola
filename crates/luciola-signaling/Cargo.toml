@@ -22,6 +22,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-luciola = { path = "../luciola", version = "0.17.1" }
-luciola-proto = { path = "../luciola-proto", version = "0.17.1" }
+luciola = { path = "../luciola", version = "0.18.0" }
+luciola-proto = { path = "../luciola-proto", version = "0.18.0" }
 zeroize.workspace = true

@@ -13,7 +13,8 @@ mod wan_data_stream;
 pub use node::{
     default_lan_only_transport_policy, default_seamless_transport_policy, has_active_overlay_nic,
     overlay_addresses, overlay_broadcast_addresses, LuciolaNode, NodeConfigDto, NodeEventListener,
-    NodeFfiError, NodePeerSnapshotDto, NodeRouteKind, NodeTransportPolicyDto, NodeWanPolicyDto,
+    NodeFfiError, NodePeerSnapshotDto, NodeRouteKind, NodeStream, NodeTransportPolicyDto,
+    NodeWanPolicyDto,
 };
 pub use wan_data_stream::{connect_wan_stream, WanDataStream};
 

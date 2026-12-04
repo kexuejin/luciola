@@ -18,14 +18,19 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tokio::sync::{mpsc, watch, RwLock};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::sync::{mpsc, watch, Notify, RwLock};
 use tracing::{debug, info, warn};
 use zeroize::Zeroizing;
 
@@ -50,10 +55,20 @@ pub const DEFAULT_SIGNALING_ENDPOINT: &str = "wss://luciola-signaling.kexuejin.w
 
 const TAG_APP_MESSAGE: u8 = 0x00;
 const TAG_INTERNAL_HELLO: u8 = 0x01;
+const TAG_STREAM_OPEN: u8 = 0x02;
+const TAG_STREAM_DATA: u8 = 0x03;
+const TAG_STREAM_FIN: u8 = 0x04;
+const TAG_STREAM_RST: u8 = 0x05;
+const TAG_STREAM_WINDOW: u8 = 0x06;
 const LAN_DIAL_BUDGET: Duration = Duration::from_millis(1_500);
 const OVERLAY_DIAL_BUDGET: Duration = Duration::from_millis(2_500);
 const WAN_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const OUTBOUND_QUEUE_CAP: usize = 64;
+const STREAM_MAX_CHUNK: usize = 256 * 1024;
+const STREAM_INITIAL_WINDOW: usize = 4 * 1024 * 1024;
+const STREAM_WINDOW_REFILL_THRESHOLD: usize = 1024 * 1024;
+const STREAM_MAX_LABEL_BYTES: usize = 256;
+const STREAM_MAX_CONCURRENT: usize = 64;
 
 /// Errors returned by [`LuciolaNode`].
 #[derive(Debug, Error)]
@@ -213,6 +228,13 @@ pub struct NodeConfig {
     pub tcp_port: u16,
     /// Multi-path transport policy.
     pub transport: NodeTransportPolicy,
+    /// Optional host-supplied 32-byte Ed25519 identity seed.
+    ///
+    /// When `Some`, the node adopts that identity without overwriting any
+    /// `identity.seed` file in `data_dir` (allowing existing products to
+    /// migrate to `LuciolaNode` while preserving every paired device's trust).
+    /// When `None`, the node loads or creates `data_dir/identity.seed`.
+    pub identity_seed: Option<Zeroizing<[u8; 32]>>,
 }
 
 /// Read-only snapshot of one known (trusted or discovered) peer.
@@ -236,8 +258,88 @@ pub struct NodePeerSnapshot {
     pub last_seen_ms: u64,
 }
 
+/// A multiplexed, credit-flow-controlled full-duplex byte stream opened over a
+/// [`LuciolaNode`] peer session (works identically over LAN, Overlay VPN, WAN
+/// hole-punch, and WAN relay, with O(1) RAM for multi-GiB transfers).
+pub struct NodeStream {
+    peer_fingerprint: String,
+    route: NodeRoute,
+    label: String,
+    stream_id: u32,
+    is_initiator: bool,
+    io: tokio::io::DuplexStream,
+}
+
+impl std::fmt::Debug for NodeStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NodeStream")
+            .field("peer_fingerprint", &self.peer_fingerprint)
+            .field("route", &self.route)
+            .field("label", &self.label)
+            .field("stream_id", &self.stream_id)
+            .field("is_initiator", &self.is_initiator)
+            .finish()
+    }
+}
+
+impl NodeStream {
+    /// Verified `sha256:<hex>` fingerprint of the remote peer.
+    pub fn peer_fingerprint(&self) -> &str {
+        &self.peer_fingerprint
+    }
+
+    /// Transport route the underlying session was established on.
+    pub fn route(&self) -> NodeRoute {
+        self.route
+    }
+
+    /// Application-defined stream label (e.g. `"wire"`, `"file"`, `"screen"`).
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// Multiplexed stream identifier unique within the peer session.
+    pub fn stream_id(&self) -> u32 {
+        self.stream_id
+    }
+
+    /// `true` for the side that called [`LuciolaNode::open_stream`]; `false`
+    /// for the side that received [`NodeEvent::StreamOpened`].
+    pub fn is_initiator(&self) -> bool {
+        self.is_initiator
+    }
+}
+
+impl AsyncRead for NodeStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for NodeStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_shutdown(cx)
+    }
+}
+
 /// Events emitted by [`LuciolaNode`] to the embedding application.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum NodeEvent {
     /// A peer's connectivity, route, or address snapshot changed.
     PeerChanged(NodePeerSnapshot),
@@ -250,6 +352,8 @@ pub enum NodeEvent {
         /// Application payload bytes.
         payload: Vec<u8>,
     },
+    /// A locally Full-trusted peer opened an inbound duplex byte stream.
+    StreamOpened(NodeStream),
     /// Honest connectivity/health signal (R7 fail-loud).
     HealthChanged {
         /// Machine-readable diagnostic code.
@@ -365,6 +469,14 @@ struct NodeHello {
     overlay_addrs: Vec<String>,
 }
 
+struct StreamHandle {
+    inbound_tx: Option<mpsc::Sender<Vec<u8>>>,
+    inbound_bytes: Arc<AtomicUsize>,
+    send_credit: Arc<AtomicUsize>,
+    credit_notify: Arc<Notify>,
+    closed: Arc<AtomicBool>,
+}
+
 struct ActivePeer {
     generation: u64,
     route: NodeRoute,
@@ -372,6 +484,8 @@ struct ActivePeer {
     established_at: Instant,
     outbound_tx: mpsc::Sender<Vec<u8>>,
     kick_tx: watch::Sender<bool>,
+    streams: Arc<Mutex<HashMap<u32, StreamHandle>>>,
+    next_stream_id: Arc<AtomicU32>,
 }
 
 /// Unified, zero-boilerplate Luciola peer connectivity node.
@@ -402,7 +516,10 @@ impl LuciolaNode {
         config: NodeConfig,
     ) -> Result<(Arc<Self>, mpsc::Receiver<NodeEvent>), NodeError> {
         fs::create_dir_all(&config.data_dir)?;
-        let identity = load_or_create_identity(&config.data_dir)?;
+        let identity = match config.identity_seed.as_ref() {
+            Some(seed) => identity_from_seed(seed.as_slice()),
+            None => load_or_create_identity(&config.data_dir)?,
+        };
         let identity_seed: [u8; 32] = identity
             .seed
             .clone()
@@ -725,6 +842,74 @@ impl LuciolaNode {
         Ok(route)
     }
 
+    /// Open a multiplexed, credit-flow-controlled duplex byte stream to a
+    /// locally Full-trusted peer.
+    ///
+    /// Automatically connects across **LAN → Overlay VPN → WAN (Mailbox Knock)**
+    /// if the peer is currently offline.
+    pub async fn open_stream(
+        self: &Arc<Self>,
+        fingerprint: &str,
+        label: &str,
+    ) -> Result<NodeStream, NodeError> {
+        if label.len() > STREAM_MAX_LABEL_BYTES {
+            return Err(NodeError::InvalidArgument(format!(
+                "stream label exceeds {STREAM_MAX_LABEL_BYTES} bytes"
+            )));
+        }
+        let mut peer_ctx = self.stream_peer_context(fingerprint);
+        if peer_ctx.is_none() {
+            self.connect_peer(fingerprint).await?;
+            peer_ctx = self.stream_peer_context(fingerprint);
+        }
+        let Some((outbound_tx, route, streams, next_stream_id)) = peer_ctx else {
+            return Err(NodeError::SendFailed("peer session closed".into()));
+        };
+
+        let stream_id = next_stream_id.fetch_add(2, Ordering::SeqCst);
+        let stream = {
+            let mut map = streams.lock().unwrap();
+            if map.len() >= STREAM_MAX_CONCURRENT {
+                return Err(NodeError::SendFailed(
+                    "concurrent stream limit reached".into(),
+                ));
+            }
+            let (node_stream, handle) = spawn_stream_pumps(
+                fingerprint.to_string(),
+                route,
+                label.to_string(),
+                stream_id,
+                true,
+                outbound_tx.clone(),
+                Arc::clone(&streams),
+            );
+            map.insert(stream_id, handle);
+            node_stream
+        };
+
+        let label_bytes = label.as_bytes();
+        let mut open_frame = Vec::with_capacity(1 + 4 + 2 + label_bytes.len());
+        open_frame.push(TAG_STREAM_OPEN);
+        open_frame.extend_from_slice(&stream_id.to_be_bytes());
+        open_frame.extend_from_slice(&(label_bytes.len() as u16).to_be_bytes());
+        open_frame.extend_from_slice(label_bytes);
+        if outbound_tx.send(open_frame).await.is_err() {
+            if let Some(h) = streams.lock().unwrap().remove(&stream_id) {
+                h.closed.store(true, Ordering::Release);
+                h.credit_notify.notify_waiters();
+            }
+            return Err(NodeError::SendFailed("peer outbound queue closed".into()));
+        }
+
+        Ok(stream)
+    }
+
+    /// Current live route for a peer (`NodeRoute::Offline` when disconnected).
+    pub fn peer_route(&self, fingerprint: &str) -> NodeRoute {
+        self.current_route(fingerprint)
+            .unwrap_or(NodeRoute::Offline)
+    }
+
     /// Snapshot of all locally trusted peers and their live route status.
     pub async fn peers(&self) -> Vec<NodePeerSnapshot> {
         let entries = self.trust_store.lock().unwrap().entries().to_vec();
@@ -800,6 +985,26 @@ impl LuciolaNode {
             .unwrap()
             .get(fingerprint)
             .map(|p| (p.outbound_tx.clone(), p.route))
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn stream_peer_context(
+        &self,
+        fingerprint: &str,
+    ) -> Option<(
+        mpsc::Sender<Vec<u8>>,
+        NodeRoute,
+        Arc<Mutex<HashMap<u32, StreamHandle>>>,
+        Arc<AtomicU32>,
+    )> {
+        self.peers.lock().unwrap().get(fingerprint).map(|p| {
+            (
+                p.outbound_tx.clone(),
+                p.route,
+                Arc::clone(&p.streams),
+                Arc::clone(&p.next_stream_id),
+            )
+        })
     }
 
     fn disconnect_peer(&self, fingerprint: &str) {
@@ -1157,6 +1362,13 @@ impl LuciolaNode {
 
         let (outbound_tx, mut outbound_rx) = mpsc::channel::<Vec<u8>>(OUTBOUND_QUEUE_CAP);
         let (kick_tx, mut kick_rx) = watch::channel(false);
+        let streams: Arc<Mutex<HashMap<u32, StreamHandle>>> = Arc::new(Mutex::new(HashMap::new()));
+        let first_stream_id = if self.identity.fingerprint.as_str() < fingerprint {
+            2
+        } else {
+            1
+        };
+        let next_stream_id = Arc::new(AtomicU32::new(first_stream_id));
 
         // Replace an existing session only if the new route has strictly higher
         // priority, or on equal rank when not in a simultaneous-dial race.
@@ -1195,6 +1407,8 @@ impl LuciolaNode {
                         established_at: now,
                         outbound_tx: outbound_tx.clone(),
                         kick_tx,
+                        streams: Arc::clone(&streams),
+                        next_stream_id,
                     },
                 )
                 .map(|old| old.kick_tx)
@@ -1219,6 +1433,7 @@ impl LuciolaNode {
         let (mut recv_half, mut send_half) = stream.into_split();
         let node = Arc::clone(self);
         let fp = fingerprint.to_string();
+        let outbound_for_streams = outbound_tx.clone();
 
         tokio::spawn(async move {
             let mut buf = Vec::new();
@@ -1253,6 +1468,101 @@ impl LuciolaNode {
                                                 node.emit_peer_snapshot(&fp).await;
                                             }
                                         }
+                                        TAG_STREAM_OPEN => {
+                                            if body.len() >= 6 {
+                                                let stream_id = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
+                                                let label_len = u16::from_be_bytes([body[4], body[5]]) as usize;
+                                                if label_len <= STREAM_MAX_LABEL_BYTES && body.len() >= 6 + label_len {
+                                                    let label = String::from_utf8_lossy(&body[6..6 + label_len]).into_owned();
+                                                    let maybe_stream = {
+                                                        let mut map = streams.lock().unwrap();
+                                                        if map.len() < STREAM_MAX_CONCURRENT && !map.contains_key(&stream_id) {
+                                                            let (ns, handle) = spawn_stream_pumps(
+                                                                fp.clone(),
+                                                                route,
+                                                                label,
+                                                                stream_id,
+                                                                false,
+                                                                outbound_for_streams.clone(),
+                                                                Arc::clone(&streams),
+                                                            );
+                                                            map.insert(stream_id, handle);
+                                                            Some(ns)
+                                                        } else {
+                                                            None
+                                                        }
+                                                    };
+                                                    if let Some(ns) = maybe_stream {
+                                                        let _ = node.event_tx.send(NodeEvent::StreamOpened(ns)).await;
+                                                    } else {
+                                                        let _ = outbound_for_streams.try_send(encode_stream_ctl(TAG_STREAM_RST, stream_id));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        TAG_STREAM_DATA => {
+                                            if body.len() >= 4 {
+                                                let stream_id = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
+                                                let payload = &body[4..];
+                                                let overflow = {
+                                                    let mut map = streams.lock().unwrap();
+                                                    if let Some(h) = map.get_mut(&stream_id) {
+                                                        if let Some(ref tx) = h.inbound_tx {
+                                                            let buffered = h
+                                                                .inbound_bytes
+                                                                .fetch_add(payload.len(), Ordering::AcqRel)
+                                                                + payload.len();
+                                                            if buffered > STREAM_INITIAL_WINDOW * 2 {
+                                                                true
+                                                            } else if tx.try_send(payload.to_vec()).is_err() {
+                                                                h.inbound_bytes.fetch_sub(payload.len(), Ordering::AcqRel);
+                                                                true
+                                                            } else {
+                                                                false
+                                                            }
+                                                        } else {
+                                                            false
+                                                        }
+                                                    } else {
+                                                        false
+                                                    }
+                                                };
+                                                if overflow {
+                                                    if let Some(h) = streams.lock().unwrap().remove(&stream_id) {
+                                                        h.closed.store(true, Ordering::Release);
+                                                        h.credit_notify.notify_waiters();
+                                                    }
+                                                    let _ = outbound_for_streams.try_send(encode_stream_ctl(TAG_STREAM_RST, stream_id));
+                                                }
+                                            }
+                                        }
+                                        TAG_STREAM_FIN => {
+                                            if body.len() >= 4 {
+                                                let stream_id = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
+                                                if let Some(h) = streams.lock().unwrap().get_mut(&stream_id) {
+                                                    // Dropping inbound_tx closes the stream's read half with clean EOF
+                                                    // while letting the local writer finish draining if still open.
+                                                    h.inbound_tx = None;
+                                                }
+                                            }
+                                        }
+                                        TAG_STREAM_RST => {
+                                            if body.len() >= 4 {
+                                                let stream_id = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
+                                                if let Some(h) = streams.lock().unwrap().remove(&stream_id) {
+                                                    h.closed.store(true, Ordering::Release);
+                                                    h.credit_notify.notify_waiters();
+                                                }
+                                            }
+                                        }
+                                        TAG_STREAM_WINDOW if body.len() >= 8 => {
+                                            let stream_id = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
+                                            let credit = u32::from_be_bytes([body[4], body[5], body[6], body[7]]) as usize;
+                                            if let Some(h) = streams.lock().unwrap().get(&stream_id) {
+                                                h.send_credit.fetch_add(credit, Ordering::AcqRel);
+                                                h.credit_notify.notify_waiters();
+                                            }
+                                        }
                                         _ => {}
                                     }
                                 }
@@ -1261,6 +1571,11 @@ impl LuciolaNode {
                         }
                     }
                 }
+            }
+            // Terminate every stream attached to this dead/superseded session.
+            for (_, h) in streams.lock().unwrap().drain() {
+                h.closed.store(true, Ordering::Release);
+                h.credit_notify.notify_waiters();
             }
             let _ = send_half.shutdown().await;
             let removed = {
@@ -1316,6 +1631,188 @@ impl LuciolaNode {
         let snap = self.build_snapshot(fingerprint, entry.as_ref());
         let _ = self.event_tx.send(NodeEvent::PeerChanged(snap)).await;
     }
+}
+
+fn encode_stream_ctl(tag: u8, stream_id: u32) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(5);
+    frame.push(tag);
+    frame.extend_from_slice(&stream_id.to_be_bytes());
+    frame
+}
+
+fn encode_stream_window(stream_id: u32, credit: u32) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(9);
+    frame.push(TAG_STREAM_WINDOW);
+    frame.extend_from_slice(&stream_id.to_be_bytes());
+    frame.extend_from_slice(&credit.to_be_bytes());
+    frame
+}
+
+fn spawn_stream_pumps(
+    peer_fingerprint: String,
+    route: NodeRoute,
+    label: String,
+    stream_id: u32,
+    is_initiator: bool,
+    outbound_tx: mpsc::Sender<Vec<u8>>,
+    streams: Arc<Mutex<HashMap<u32, StreamHandle>>>,
+) -> (NodeStream, StreamHandle) {
+    let (user_io, internal_io) = tokio::io::duplex(STREAM_MAX_CHUNK * 4);
+    let (mut internal_read, mut internal_write) = tokio::io::split(internal_io);
+    let (inbound_tx, mut inbound_rx) = mpsc::channel::<Vec<u8>>(4096);
+    let inbound_bytes = Arc::new(AtomicUsize::new(0));
+    let send_credit = Arc::new(AtomicUsize::new(STREAM_INITIAL_WINDOW));
+    let credit_notify = Arc::new(Notify::new());
+    let closed = Arc::new(AtomicBool::new(false));
+    let open_halves = Arc::new(AtomicU32::new(2));
+
+    // Inbound pump: drains decrypted TAG_STREAM_DATA frames into `internal_write`
+    // and issues TAG_STREAM_WINDOW credit refills as the caller reads bytes.
+    {
+        let outbound_tx = outbound_tx.clone();
+        let streams = Arc::clone(&streams);
+        let inbound_bytes = Arc::clone(&inbound_bytes);
+        let closed = Arc::clone(&closed);
+        let open_halves = Arc::clone(&open_halves);
+        tokio::spawn(async move {
+            let mut unrefilled: usize = 0;
+            while let Some(chunk) = inbound_rx.recv().await {
+                let len = chunk.len();
+                inbound_bytes.fetch_sub(len, Ordering::AcqRel);
+                if closed.load(Ordering::Acquire) {
+                    break;
+                }
+                if internal_write.write_all(&chunk).await.is_err() {
+                    closed.store(true, Ordering::Release);
+                    let _ = outbound_tx
+                        .send(encode_stream_ctl(TAG_STREAM_RST, stream_id))
+                        .await;
+                    if let Some(h) = streams.lock().unwrap().remove(&stream_id) {
+                        h.credit_notify.notify_waiters();
+                    }
+                    break;
+                }
+                unrefilled = unrefilled.saturating_add(len);
+                if unrefilled >= STREAM_WINDOW_REFILL_THRESHOLD {
+                    let credit = u32::try_from(unrefilled).unwrap_or(u32::MAX);
+                    unrefilled = 0;
+                    if outbound_tx
+                        .send(encode_stream_window(stream_id, credit))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+            let _ = internal_write.shutdown().await;
+            if open_halves.fetch_sub(1, Ordering::AcqRel) == 1 {
+                streams.lock().unwrap().remove(&stream_id);
+            }
+        });
+    }
+
+    // Outbound pump: reads caller bytes from `internal_read`, respects remote
+    // flow-control credit, and emits TAG_STREAM_DATA + TAG_STREAM_FIN.
+    {
+        let outbound_tx = outbound_tx.clone();
+        let streams = Arc::clone(&streams);
+        let send_credit = Arc::clone(&send_credit);
+        let credit_notify = Arc::clone(&credit_notify);
+        let closed = Arc::clone(&closed);
+        let open_halves = Arc::clone(&open_halves);
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; STREAM_MAX_CHUNK];
+            loop {
+                let n = match internal_read.read(&mut buf).await {
+                    Ok(0) => {
+                        if !closed.load(Ordering::Acquire) {
+                            let _ = outbound_tx
+                                .send(encode_stream_ctl(TAG_STREAM_FIN, stream_id))
+                                .await;
+                        }
+                        break;
+                    }
+                    Ok(n) => n,
+                    Err(_) => {
+                        closed.store(true, Ordering::Release);
+                        let _ = outbound_tx
+                            .send(encode_stream_ctl(TAG_STREAM_RST, stream_id))
+                            .await;
+                        streams.lock().unwrap().remove(&stream_id);
+                        break;
+                    }
+                };
+
+                let mut offset = 0usize;
+                let mut aborted = false;
+                while offset < n {
+                    let remaining = n - offset;
+                    let grant = loop {
+                        // Register waiter BEFORE inspecting credit/closed to avoid lost wakeups.
+                        let notified = credit_notify.notified();
+                        if closed.load(Ordering::Acquire) {
+                            break 0;
+                        }
+                        let cur = send_credit.load(Ordering::Acquire);
+                        if cur > 0 {
+                            let take = cur.min(remaining);
+                            if send_credit
+                                .compare_exchange(
+                                    cur,
+                                    cur - take,
+                                    Ordering::AcqRel,
+                                    Ordering::Acquire,
+                                )
+                                .is_ok()
+                            {
+                                break take;
+                            }
+                            continue;
+                        }
+                        notified.await;
+                    };
+                    if grant == 0 {
+                        aborted = true;
+                        break;
+                    }
+
+                    let mut frame = Vec::with_capacity(5 + grant);
+                    frame.push(TAG_STREAM_DATA);
+                    frame.extend_from_slice(&stream_id.to_be_bytes());
+                    frame.extend_from_slice(&buf[offset..offset + grant]);
+                    if outbound_tx.send(frame).await.is_err() {
+                        aborted = true;
+                        break;
+                    }
+                    offset += grant;
+                }
+                if aborted {
+                    break;
+                }
+            }
+            if open_halves.fetch_sub(1, Ordering::AcqRel) == 1 {
+                streams.lock().unwrap().remove(&stream_id);
+            }
+        });
+    }
+
+    let node_stream = NodeStream {
+        peer_fingerprint,
+        route,
+        label,
+        stream_id,
+        is_initiator,
+        io: user_io,
+    };
+    let handle = StreamHandle {
+        inbound_tx: Some(inbound_tx),
+        inbound_bytes,
+        send_credit,
+        credit_notify,
+        closed,
+    };
+    (node_stream, handle)
 }
 
 fn route_for_channel(ch: ChannelType) -> NodeRoute {
@@ -1422,6 +1919,7 @@ mod tests {
             product: "TestApp".into(),
             device_name: "HomeMac".into(),
             data_dir: dir_a.clone(),
+            identity_seed: None,
             discovery_port: 0,
             tcp_port: 0,
             transport: NodeTransportPolicy::lan_only(),
@@ -1433,6 +1931,7 @@ mod tests {
             product: "TestApp".into(),
             device_name: "Phone".into(),
             data_dir: dir_b.clone(),
+            identity_seed: None,
             discovery_port: 0,
             tcp_port: 0,
             transport: NodeTransportPolicy::lan_only(),
@@ -1491,6 +1990,126 @@ mod tests {
         .await
         .expect("phone must receive reply");
         assert_eq!(reply, b"pong-from-home");
+
+        node_a.shutdown().await;
+        node_b.shutdown().await;
+        let _ = fs::remove_dir_all(&dir_a);
+        let _ = fs::remove_dir_all(&dir_b);
+    }
+
+    #[tokio::test]
+    async fn node_stream_transfers_6mib_with_window_refill_and_identity_seed() {
+        let dir_a = std::env::temp_dir().join(format!("luciola-stream-a-{}", std::process::id()));
+        let dir_b = std::env::temp_dir().join(format!("luciola-stream-b-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir_a);
+        let _ = fs::remove_dir_all(&dir_b);
+
+        let fixed_seed = [0x42u8; 32];
+        let expected_id = identity_from_seed(&fixed_seed);
+
+        let (node_a, mut rx_a) = LuciolaNode::start(NodeConfig {
+            product: "TestApp".into(),
+            device_name: "HomeMac".into(),
+            data_dir: dir_a.clone(),
+            identity_seed: Some(Zeroizing::new(fixed_seed)),
+            discovery_port: 0,
+            tcp_port: 0,
+            transport: NodeTransportPolicy::lan_only(),
+        })
+        .await
+        .unwrap();
+        assert_eq!(node_a.fingerprint(), expected_id.fingerprint);
+
+        let (node_b, _rx_b) = LuciolaNode::start(NodeConfig {
+            product: "TestApp".into(),
+            device_name: "Phone".into(),
+            data_dir: dir_b.clone(),
+            identity_seed: None,
+            discovery_port: 0,
+            tcp_port: 0,
+            transport: NodeTransportPolicy::lan_only(),
+        })
+        .await
+        .unwrap();
+
+        let fp_a = node_a.fingerprint().to_string();
+        let fp_b = node_b.fingerprint().to_string();
+
+        node_a
+            .set_trust("Phone", &node_b.identity().public_key, TrustLevel::Full)
+            .await
+            .unwrap();
+        node_b
+            .set_trust("HomeMac", &node_a.identity().public_key, TrustLevel::Full)
+            .await
+            .unwrap();
+        node_b.add_peer_addresses(&fp_a, &["127.0.0.1".into()], &[], node_a.tcp_port());
+
+        // Open a duplex stream and push 6 MiB (> 4 MiB initial window).
+        let client_stream = node_b.open_stream(&fp_a, "wire-v2").await.unwrap();
+        assert_eq!(client_stream.peer_fingerprint(), fp_a);
+        assert_eq!(client_stream.label(), "wire-v2");
+        assert!(client_stream.is_initiator());
+        assert_eq!(client_stream.route(), NodeRoute::LanDirect);
+        assert_eq!(node_b.peer_route(&fp_a), NodeRoute::LanDirect);
+
+        let payload_len = 6 * 1024 * 1024;
+        let payload: Vec<u8> = (0..payload_len).map(|i| (i % 251) as u8).collect();
+        let reply_payload: Vec<u8> = (0..(128 * 1024)).map(|i| ((i * 7) % 251) as u8).collect();
+
+        // Concurrently verify regular send() still works while the stream is active.
+        node_b.send(&fp_a, b"ctrl-ping").await.unwrap();
+
+        let expected_reply = reply_payload.clone();
+        let server_task = tokio::spawn(async move {
+            let mut got_ctrl = false;
+            let mut stream_opt = None;
+            while stream_opt.is_none() || !got_ctrl {
+                let ev = tokio::time::timeout(Duration::from_secs(5), rx_a.recv())
+                    .await
+                    .expect("event timeout")
+                    .expect("event channel closed");
+                match ev {
+                    NodeEvent::StreamOpened(s) => stream_opt = Some(s),
+                    NodeEvent::Message { payload, .. } if payload == b"ctrl-ping" => {
+                        got_ctrl = true;
+                    }
+                    _ => {}
+                }
+            }
+            let mut server_stream = stream_opt.unwrap();
+            assert_eq!(server_stream.peer_fingerprint(), fp_b);
+            assert_eq!(server_stream.label(), "wire-v2");
+            assert!(!server_stream.is_initiator());
+
+            let mut received = Vec::with_capacity(payload_len);
+            server_stream.read_to_end(&mut received).await.unwrap();
+            server_stream.write_all(&expected_reply).await.unwrap();
+            server_stream.shutdown().await.unwrap();
+            received
+        });
+
+        let payload_to_send = payload.clone();
+        let (mut client_read, mut client_write) = tokio::io::split(client_stream);
+        let write_task = tokio::spawn(async move {
+            client_write.write_all(&payload_to_send).await.unwrap();
+            client_write.shutdown().await.unwrap();
+        });
+
+        let mut got_reply = Vec::new();
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            client_read.read_to_end(&mut got_reply),
+        )
+        .await
+        .expect("client read timeout")
+        .unwrap();
+        write_task.await.unwrap();
+        let server_received = server_task.await.unwrap();
+
+        assert_eq!(server_received.len(), payload.len());
+        assert_eq!(server_received, payload);
+        assert_eq!(got_reply, reply_payload);
 
         node_a.shutdown().await;
         node_b.shutdown().await;

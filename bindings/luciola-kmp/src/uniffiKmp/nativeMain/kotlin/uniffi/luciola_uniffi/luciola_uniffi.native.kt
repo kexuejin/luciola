@@ -1156,6 +1156,7 @@ internal typealias UniffiCallbackInterfaceLogSinkMethod0 = luciola_uniffi.cinter
 internal typealias UniffiCallbackInterfaceNodeEventListenerMethod0 = luciola_uniffi.cinterop.UniffiCallbackInterfaceNodeEventListenerMethod0
 internal typealias UniffiCallbackInterfaceNodeEventListenerMethod1 = luciola_uniffi.cinterop.UniffiCallbackInterfaceNodeEventListenerMethod1
 internal typealias UniffiCallbackInterfaceNodeEventListenerMethod2 = luciola_uniffi.cinterop.UniffiCallbackInterfaceNodeEventListenerMethod2
+internal typealias UniffiCallbackInterfaceNodeEventListenerMethod3 = luciola_uniffi.cinterop.UniffiCallbackInterfaceNodeEventListenerMethod3
 internal typealias UniffiCallbackInterfaceOnPeerDiscoveredMethod0 = luciola_uniffi.cinterop.UniffiCallbackInterfaceOnPeerDiscoveredMethod0
 internal typealias UniffiCallbackInterfaceOnPeerDiscoveredMethod1 = luciola_uniffi.cinterop.UniffiCallbackInterfaceOnPeerDiscoveredMethod1
 internal typealias UniffiCallbackInterfaceOnPeerDiscoveredMethod2 = luciola_uniffi.cinterop.UniffiCallbackInterfaceOnPeerDiscoveredMethod2
@@ -1300,7 +1301,13 @@ internal var UniffiVTableCallbackInterfaceNodeEventListener.`onMessage`: UniffiC
         pointed.`onMessage` = value
     }
 
-internal var UniffiVTableCallbackInterfaceNodeEventListener.`onHealthChanged`: UniffiCallbackInterfaceNodeEventListenerMethod2?
+internal var UniffiVTableCallbackInterfaceNodeEventListener.`onStreamOpened`: UniffiCallbackInterfaceNodeEventListenerMethod2?
+    get() = pointed.`onStreamOpened`
+    set(value) {
+        pointed.`onStreamOpened` = value
+    }
+
+internal var UniffiVTableCallbackInterfaceNodeEventListener.`onHealthChanged`: UniffiCallbackInterfaceNodeEventListenerMethod3?
     get() = pointed.`onHealthChanged`
     set(value) {
         pointed.`onHealthChanged` = value
@@ -1316,12 +1323,14 @@ internal var UniffiVTableCallbackInterfaceNodeEventListener.`uniffiFree`: Uniffi
 internal fun UniffiVTableCallbackInterfaceNodeEventListener.uniffiSetValue(other: UniffiVTableCallbackInterfaceNodeEventListener) {
     `onPeerChanged` = other.`onPeerChanged`
     `onMessage` = other.`onMessage`
+    `onStreamOpened` = other.`onStreamOpened`
     `onHealthChanged` = other.`onHealthChanged`
     `uniffiFree` = other.`uniffiFree`
 }
 internal fun UniffiVTableCallbackInterfaceNodeEventListener.uniffiSetValue(other: UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue) {
     `onPeerChanged` = other.`onPeerChanged`
     `onMessage` = other.`onMessage`
+    `onStreamOpened` = other.`onStreamOpened`
     `onHealthChanged` = other.`onHealthChanged`
     `uniffiFree` = other.`uniffiFree`
 }
@@ -1330,12 +1339,14 @@ internal typealias UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue =
 internal fun UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue(
     `onPeerChanged`: UniffiCallbackInterfaceNodeEventListenerMethod0?,
     `onMessage`: UniffiCallbackInterfaceNodeEventListenerMethod1?,
-    `onHealthChanged`: UniffiCallbackInterfaceNodeEventListenerMethod2?,
+    `onStreamOpened`: UniffiCallbackInterfaceNodeEventListenerMethod2?,
+    `onHealthChanged`: UniffiCallbackInterfaceNodeEventListenerMethod3?,
     `uniffiFree`: UniffiCallbackInterfaceFree?,
 ): UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue {
     return cValue<luciola_uniffi.cinterop.UniffiVTableCallbackInterfaceNodeEventListener> {
         this.`onPeerChanged` = `onPeerChanged`
         this.`onMessage` = `onMessage`
+        this.`onStreamOpened` = `onStreamOpened`
         this.`onHealthChanged` = `onHealthChanged`
         this.`uniffiFree` = `uniffiFree`
     }
@@ -1348,7 +1359,10 @@ internal val UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue.`onPeer
 internal val UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue.`onMessage`: UniffiCallbackInterfaceNodeEventListenerMethod1?
     get() = useContents { `onMessage` }
 
-internal val UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue.`onHealthChanged`: UniffiCallbackInterfaceNodeEventListenerMethod2?
+internal val UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue.`onStreamOpened`: UniffiCallbackInterfaceNodeEventListenerMethod2?
+    get() = useContents { `onStreamOpened` }
+
+internal val UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue.`onHealthChanged`: UniffiCallbackInterfaceNodeEventListenerMethod3?
     get() = useContents { `onHealthChanged` }
 
 internal val UniffiVTableCallbackInterfaceNodeEventListenerUniffiByValue.`uniffiFree`: UniffiCallbackInterfaceFree?
@@ -1531,6 +1545,29 @@ internal val UniffiVTableCallbackInterfaceTransferListenerUniffiByValue.`onProgr
 
 internal val UniffiVTableCallbackInterfaceTransferListenerUniffiByValue.`uniffiFree`: UniffiCallbackInterfaceFree?
     get() = useContents { `uniffiFree` }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -2141,6 +2178,26 @@ internal object UniffiLib {
         `ptr`,
         uniffiCallStatus,
     )
+    fun uniffi_luciola_uniffi_fn_method_luciolanode_open_stream(
+        `ptr`: Pointer?,
+        `fingerprint`: RustBufferByValue,
+        `label`: RustBufferByValue,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer? = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_luciolanode_open_stream(
+        `ptr`,
+        `fingerprint`,
+        `label`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_luciolanode_peer_route(
+        `ptr`: Pointer?,
+        `fingerprint`: RustBufferByValue,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_luciolanode_peer_route(
+        `ptr`,
+        `fingerprint`,
+        uniffiCallStatus,
+    )
     fun uniffi_luciola_uniffi_fn_method_luciolanode_peers(
         `ptr`: Pointer?,
         uniffiCallStatus: UniffiRustCallStatus,
@@ -2209,6 +2266,84 @@ internal object UniffiLib {
     ): Unit = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_luciolanode_update_transport_policy(
         `ptr`,
         `policy`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_clone_nodestream(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Pointer? = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_clone_nodestream(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_free_nodestream(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Unit = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_free_nodestream(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_nodestream_is_initiator(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Byte = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_nodestream_is_initiator(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_nodestream_label(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_nodestream_label(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_nodestream_peer_fingerprint(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_nodestream_peer_fingerprint(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_nodestream_read(
+        `ptr`: Pointer?,
+        `maxBytes`: Int,
+        `timeoutMs`: Long,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_nodestream_read(
+        `ptr`,
+        `maxBytes`,
+        `timeoutMs`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_nodestream_route(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): RustBufferByValue = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_nodestream_route(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_nodestream_shutdown(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Unit = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_nodestream_shutdown(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_nodestream_stream_id(
+        `ptr`: Pointer?,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Int = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_nodestream_stream_id(
+        `ptr`,
+        uniffiCallStatus,
+    )
+    fun uniffi_luciola_uniffi_fn_method_nodestream_write(
+        `ptr`: Pointer?,
+        `data`: RustBufferByValue,
+        `deadlineMs`: Long,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ): Unit = luciola_uniffi.cinterop.uniffi_luciola_uniffi_fn_method_nodestream_write(
+        `ptr`,
+        `data`,
+        `deadlineMs`,
         uniffiCallStatus,
     )
     fun uniffi_luciola_uniffi_fn_clone_replayguard(
@@ -3983,6 +4118,12 @@ internal object UniffiLib {
     fun uniffi_luciola_uniffi_checksum_method_luciolanode_notify_network_changed(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_luciolanode_notify_network_changed(
     )
+    fun uniffi_luciola_uniffi_checksum_method_luciolanode_open_stream(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_luciolanode_open_stream(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_luciolanode_peer_route(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_luciolanode_peer_route(
+    )
     fun uniffi_luciola_uniffi_checksum_method_luciolanode_peers(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_luciolanode_peers(
     )
@@ -4006,6 +4147,30 @@ internal object UniffiLib {
     )
     fun uniffi_luciola_uniffi_checksum_method_luciolanode_update_transport_policy(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_luciolanode_update_transport_policy(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodestream_is_initiator(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodestream_is_initiator(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodestream_label(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodestream_label(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodestream_peer_fingerprint(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodestream_peer_fingerprint(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodestream_read(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodestream_read(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodestream_route(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodestream_route(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodestream_shutdown(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodestream_shutdown(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodestream_stream_id(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodestream_stream_id(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodestream_write(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodestream_write(
     )
     fun uniffi_luciola_uniffi_checksum_method_replayguard_check(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_replayguard_check(
@@ -4249,6 +4414,9 @@ internal object UniffiLib {
     )
     fun uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_message(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_message(
+    )
+    fun uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_stream_opened(
+    ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_stream_opened(
     )
     fun uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_health_changed(
     ): Short = luciola_uniffi.cinterop.uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_health_changed(
@@ -5206,6 +5374,40 @@ public actual open class LuciolaNode: Disposable, LuciolaNodeInterface {
     }
 
     /**
+     * Open a multiplexed, flow-controlled full-duplex [`NodeStream`] to a
+     * locally Full-trusted peer (automatically connecting over LAN, Overlay,
+     * or WAN if disconnected).
+     */
+    @Throws(NodeFfiException::class)
+    public actual override fun `openStream`(`fingerprint`: kotlin.String, `label`: kotlin.String): NodeStream {
+        return FfiConverterTypeNodeStream.lift(callWithPointer {
+            uniffiRustCallWithError(NodeFfiExceptionErrorHandler) { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_luciolanode_open_stream(
+                    it,
+                    FfiConverterString.lower(`fingerprint`),
+                    FfiConverterString.lower(`label`),
+                    uniffiRustCallStatus,
+                )
+            }!!
+        })
+    }
+
+    /**
+     * Current active route for `fingerprint` (`Offline` when disconnected).
+     */
+    public actual override fun `peerRoute`(`fingerprint`: kotlin.String): NodeRouteKind {
+        return FfiConverterTypeNodeRouteKind.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_luciolanode_peer_route(
+                    it,
+                    FfiConverterString.lower(`fingerprint`),
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
      * Snapshot of all locally trusted peers and their current route state.
      */
     public actual override fun `peers`(): List<NodePeerSnapshotDto> {
@@ -5377,6 +5579,265 @@ public object FfiConverterTypeLuciolaNode: FfiConverter<LuciolaNode, Pointer> {
     override fun allocationSize(value: LuciolaNode): ULong = 8UL
 
     override fun write(value: LuciolaNode, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(lower(value).toLong())
+    }
+}
+
+
+
+/**
+ * Multiplexed, flow-controlled full-duplex byte stream opened over a
+ * [`LuciolaNode`] peer session.
+ *
+ * Read and write halves are synchronized independently so callers may pump
+ * inbound reads on one thread while writing outbound frames on another.
+ */
+public actual open class NodeStream: Disposable, NodeStreamInterface {
+
+    public constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    public actual constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(null))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed: kotlinx.atomicfu.AtomicBoolean = kotlinx.atomicfu.atomic(false)
+    private val callCounter: kotlinx.atomicfu.AtomicLong = kotlinx.atomicfu.atomic(1L)
+
+    private val lock = kotlinx.atomicfu.locks.ReentrantLock()
+
+    private fun <T> synchronized(block: () -> T): T {
+        lock.lock()
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    actual override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    actual override fun close() {
+        synchronized { this.destroy() }
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.value
+            if (c == 0L) {
+                throw IllegalStateException("${this::class::simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this::class::simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiPointerDestroyer(private val pointer: Pointer?) : Disposable {
+        override fun destroy() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.uniffi_luciola_uniffi_fn_free_nodestream(ptr, status)
+                }
+            }
+        }
+    }
+
+    public fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall { status ->
+            UniffiLib.uniffi_luciola_uniffi_fn_clone_nodestream(pointer!!, status)
+        }!!
+    }
+
+    
+    /**
+     * `true` if opened locally via [`LuciolaNode::open_stream`]; `false` if accepted remotely.
+     */
+    public actual override fun `isInitiator`(): kotlin.Boolean {
+        return FfiConverterBoolean.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_nodestream_is_initiator(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Application-defined stream label (e.g. `"wire"`, `"file"`, `"screen"`).
+     */
+    public actual override fun `label`(): kotlin.String {
+        return FfiConverterString.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_nodestream_label(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Verified `sha256:<hex>` fingerprint of the remote peer.
+     */
+    public actual override fun `peerFingerprint`(): kotlin.String {
+        return FfiConverterString.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_nodestream_peer_fingerprint(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Read up to `max_bytes` bytes (clamped to `[1, 1 MiB]`).
+     *
+     * Returns an empty `Vec` on clean EOF. Pass `timeout_ms == 0` to wait
+     * indefinitely until bytes arrive or the stream closes.
+     */
+    @Throws(NodeFfiException::class)
+    public actual override fun `read`(`maxBytes`: kotlin.UInt, `timeoutMs`: kotlin.ULong): kotlin.ByteArray {
+        return FfiConverterByteArray.lift(callWithPointer {
+            uniffiRustCallWithError(NodeFfiExceptionErrorHandler) { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_nodestream_read(
+                    it,
+                    FfiConverterUInt.lower(`maxBytes`),
+                    FfiConverterULong.lower(`timeoutMs`),
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Transport route the underlying session was established on.
+     */
+    public actual override fun `route`(): NodeRouteKind {
+        return FfiConverterTypeNodeRouteKind.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_nodestream_route(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Send clean EOF on the outbound half of this stream.
+     */
+    public actual override fun `shutdown`() {
+        callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_nodestream_shutdown(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        }
+    }
+
+    /**
+     * Multiplexed stream identifier unique within the peer session.
+     */
+    public actual override fun `streamId`(): kotlin.UInt {
+        return FfiConverterUInt.lift(callWithPointer {
+            uniffiRustCall { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_nodestream_stream_id(
+                    it,
+                    uniffiRustCallStatus,
+                )
+            }
+        })
+    }
+
+    /**
+     * Write all bytes in `data` to the stream (respecting credit backpressure).
+     *
+     * Pass `deadline_ms == 0` to wait without a timeout.
+     */
+    @Throws(NodeFfiException::class)
+    public actual override fun `write`(`data`: kotlin.ByteArray, `deadlineMs`: kotlin.ULong) {
+        callWithPointer {
+            uniffiRustCallWithError(NodeFfiExceptionErrorHandler) { uniffiRustCallStatus ->
+                UniffiLib.uniffi_luciola_uniffi_fn_method_nodestream_write(
+                    it,
+                    FfiConverterByteArray.lower(`data`),
+                    FfiConverterULong.lower(`deadlineMs`),
+                    uniffiRustCallStatus,
+                )
+            }
+        }
+    }
+
+
+    
+    
+    public actual companion object
+    
+}
+
+
+
+
+
+public object FfiConverterTypeNodeStream: FfiConverter<NodeStream, Pointer> {
+
+    override fun lower(value: NodeStream): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): NodeStream {
+        return NodeStream(value)
+    }
+
+    override fun read(buf: ByteBuffer): NodeStream {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(buf.getLong().toPointer())
+    }
+
+    override fun allocationSize(value: NodeStream): ULong = 8UL
+
+    override fun write(value: NodeStream, buf: ByteBuffer) {
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(lower(value).toLong())
@@ -7899,6 +8360,7 @@ public object FfiConverterTypeNodeConfigDto: FfiConverterRustBuffer<NodeConfigDt
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
             FfiConverterUShort.read(buf),
             FfiConverterUShort.read(buf),
             FfiConverterTypeNodeTransportPolicyDto.read(buf),
@@ -7909,6 +8371,7 @@ public object FfiConverterTypeNodeConfigDto: FfiConverterRustBuffer<NodeConfigDt
             FfiConverterString.allocationSize(value.`product`) +
             FfiConverterString.allocationSize(value.`deviceName`) +
             FfiConverterString.allocationSize(value.`dataDir`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`identitySeed`) +
             FfiConverterUShort.allocationSize(value.`discoveryPort`) +
             FfiConverterUShort.allocationSize(value.`tcpPort`) +
             FfiConverterTypeNodeTransportPolicyDto.allocationSize(value.`transport`)
@@ -7918,6 +8381,7 @@ public object FfiConverterTypeNodeConfigDto: FfiConverterRustBuffer<NodeConfigDt
         FfiConverterString.write(value.`product`, buf)
         FfiConverterString.write(value.`deviceName`, buf)
         FfiConverterString.write(value.`dataDir`, buf)
+        FfiConverterOptionalByteArray.write(value.`identitySeed`, buf)
         FfiConverterUShort.write(value.`discoveryPort`, buf)
         FfiConverterUShort.write(value.`tcpPort`, buf)
         FfiConverterTypeNodeTransportPolicyDto.write(value.`transport`, buf)
@@ -8464,7 +8928,10 @@ public object FfiConverterTypeNodeFfiError : FfiConverterRustBuffer<NodeFfiExcep
             6 -> NodeFfiException.SendFailed(
                 FfiConverterString.read(buf),
                 )
-            7 -> NodeFfiException.Closed()
+            7 -> NodeFfiException.Timeout(
+                FfiConverterString.read(buf),
+                )
+            8 -> NodeFfiException.Closed()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -8497,6 +8964,11 @@ public object FfiConverterTypeNodeFfiError : FfiConverterRustBuffer<NodeFfiExcep
                 + FfiConverterString.allocationSize(value.`detail`)
             )
             is NodeFfiException.SendFailed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`detail`)
+            )
+            is NodeFfiException.Timeout -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterString.allocationSize(value.`detail`)
@@ -8540,8 +9012,13 @@ public object FfiConverterTypeNodeFfiError : FfiConverterRustBuffer<NodeFfiExcep
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
-            is NodeFfiException.Closed -> {
+            is NodeFfiException.Timeout -> {
                 buf.putInt(7)
+                FfiConverterString.write(value.`detail`, buf)
+                Unit
+            }
+            is NodeFfiException.Closed -> {
+                buf.putInt(8)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -9236,6 +9713,26 @@ internal object uniffiCallbackInterfaceNodeEventListener {
         uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
     }
     
+    internal fun `onStreamOpened`(
+        `uniffiHandle`: Long,
+        `stream`: Pointer?,
+        `uniffiOutReturn`: Pointer,
+        uniffiCallStatus: UniffiRustCallStatus,
+    ) {
+        val uniffiObj = FfiConverterTypeNodeEventListener.handleMap.get(uniffiHandle)
+        val makeCall = { ->
+            uniffiObj.`onStreamOpened`(
+                FfiConverterTypeNodeStream.lift(`stream`!!),
+            )
+        }
+        val writeReturn = { _: Unit ->
+            @Suppress("UNUSED_EXPRESSION")
+            uniffiOutReturn
+            Unit
+        }
+        uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+    }
+    
     internal fun `onHealthChanged`(
         `uniffiHandle`: Long,
         `code`: RustBufferByValue,
@@ -9296,6 +9793,20 @@ internal object uniffiCallbackInterfaceNodeEventListener {
             )
         } as luciola_uniffi.cinterop.UniffiCallbackInterfaceNodeEventListenerMethod1
         @Suppress("UNCHECKED_CAST")
+        this.`onStreamOpened` = staticCFunction {
+            `uniffiHandle`: Long,
+            `stream`: Pointer?,
+            `uniffiOutReturn`: Pointer,
+            uniffiCallStatus: UniffiRustCallStatus,
+            ->
+            uniffiCallbackInterfaceNodeEventListener.`onStreamOpened`(
+                `uniffiHandle`,
+                `stream`,
+                `uniffiOutReturn`,
+                uniffiCallStatus,
+            )
+        } as luciola_uniffi.cinterop.UniffiCallbackInterfaceNodeEventListenerMethod2
+        @Suppress("UNCHECKED_CAST")
         this.`onHealthChanged` = staticCFunction {
             `uniffiHandle`: Long,
             `code`: RustBufferByValue,
@@ -9310,7 +9821,7 @@ internal object uniffiCallbackInterfaceNodeEventListener {
                 `uniffiOutReturn`,
                 uniffiCallStatus,
             )
-        } as luciola_uniffi.cinterop.UniffiCallbackInterfaceNodeEventListenerMethod2
+        } as luciola_uniffi.cinterop.UniffiCallbackInterfaceNodeEventListenerMethod3
         this.uniffiFree = staticCFunction { handle: Long ->
             uniffiCallbackInterfaceNodeEventListener.uniffiFree(handle)
         }

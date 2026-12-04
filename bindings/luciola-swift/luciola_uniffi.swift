@@ -1086,6 +1086,18 @@ public protocol LuciolaNodeProtocol: AnyObject, Sendable {
     func notifyNetworkChanged() 
     
     /**
+     * Open a multiplexed, flow-controlled full-duplex [`NodeStream`] to a
+     * locally Full-trusted peer (automatically connecting over LAN, Overlay,
+     * or WAN if disconnected).
+     */
+    func openStream(fingerprint: String, label: String) throws  -> NodeStream
+    
+    /**
+     * Current active route for `fingerprint` (`Offline` when disconnected).
+     */
+    func peerRoute(fingerprint: String)  -> NodeRouteKind
+    
+    /**
      * Snapshot of all locally trusted peers and their current route state.
      */
     func peers()  -> [NodePeerSnapshotDto]
@@ -1244,6 +1256,31 @@ open func notifyNetworkChanged()  {try! rustCall() {
 }
     
     /**
+     * Open a multiplexed, flow-controlled full-duplex [`NodeStream`] to a
+     * locally Full-trusted peer (automatically connecting over LAN, Overlay,
+     * or WAN if disconnected).
+     */
+open func openStream(fingerprint: String, label: String)throws  -> NodeStream  {
+    return try  FfiConverterTypeNodeStream_lift(try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_luciolanode_open_stream(self.uniffiClonePointer(),
+        FfiConverterString.lower(fingerprint),
+        FfiConverterString.lower(label),$0
+    )
+})
+}
+    
+    /**
+     * Current active route for `fingerprint` (`Offline` when disconnected).
+     */
+open func peerRoute(fingerprint: String) -> NodeRouteKind  {
+    return try!  FfiConverterTypeNodeRouteKind_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_luciolanode_peer_route(self.uniffiClonePointer(),
+        FfiConverterString.lower(fingerprint),$0
+    )
+})
+}
+    
+    /**
      * Snapshot of all locally trusted peers and their current route state.
      */
 open func peers() -> [NodePeerSnapshotDto]  {
@@ -1381,6 +1418,265 @@ public func FfiConverterTypeLuciolaNode_lift(_ pointer: UnsafeMutableRawPointer)
 #endif
 public func FfiConverterTypeLuciolaNode_lower(_ value: LuciolaNode) -> UnsafeMutableRawPointer {
     return FfiConverterTypeLuciolaNode.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Multiplexed, flow-controlled full-duplex byte stream opened over a
+ * [`LuciolaNode`] peer session.
+ *
+ * Read and write halves are synchronized independently so callers may pump
+ * inbound reads on one thread while writing outbound frames on another.
+ */
+public protocol NodeStreamProtocol: AnyObject, Sendable {
+    
+    /**
+     * `true` if opened locally via [`LuciolaNode::open_stream`]; `false` if accepted remotely.
+     */
+    func isInitiator()  -> Bool
+    
+    /**
+     * Application-defined stream label (e.g. `"wire"`, `"file"`, `"screen"`).
+     */
+    func label()  -> String
+    
+    /**
+     * Verified `sha256:<hex>` fingerprint of the remote peer.
+     */
+    func peerFingerprint()  -> String
+    
+    /**
+     * Read up to `max_bytes` bytes (clamped to `[1, 1 MiB]`).
+     *
+     * Returns an empty `Vec` on clean EOF. Pass `timeout_ms == 0` to wait
+     * indefinitely until bytes arrive or the stream closes.
+     */
+    func read(maxBytes: UInt32, timeoutMs: UInt64) throws  -> Data
+    
+    /**
+     * Transport route the underlying session was established on.
+     */
+    func route()  -> NodeRouteKind
+    
+    /**
+     * Send clean EOF on the outbound half of this stream.
+     */
+    func shutdown() 
+    
+    /**
+     * Multiplexed stream identifier unique within the peer session.
+     */
+    func streamId()  -> UInt32
+    
+    /**
+     * Write all bytes in `data` to the stream (respecting credit backpressure).
+     *
+     * Pass `deadline_ms == 0` to wait without a timeout.
+     */
+    func write(data: Data, deadlineMs: UInt64) throws 
+    
+}
+/**
+ * Multiplexed, flow-controlled full-duplex byte stream opened over a
+ * [`LuciolaNode`] peer session.
+ *
+ * Read and write halves are synchronized independently so callers may pump
+ * inbound reads on one thread while writing outbound frames on another.
+ */
+open class NodeStream: NodeStreamProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_luciola_uniffi_fn_clone_nodestream(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_luciola_uniffi_fn_free_nodestream(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * `true` if opened locally via [`LuciolaNode::open_stream`]; `false` if accepted remotely.
+     */
+open func isInitiator() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_nodestream_is_initiator(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Application-defined stream label (e.g. `"wire"`, `"file"`, `"screen"`).
+     */
+open func label() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_nodestream_label(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Verified `sha256:<hex>` fingerprint of the remote peer.
+     */
+open func peerFingerprint() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_nodestream_peer_fingerprint(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Read up to `max_bytes` bytes (clamped to `[1, 1 MiB]`).
+     *
+     * Returns an empty `Vec` on clean EOF. Pass `timeout_ms == 0` to wait
+     * indefinitely until bytes arrive or the stream closes.
+     */
+open func read(maxBytes: UInt32, timeoutMs: UInt64)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_nodestream_read(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(maxBytes),
+        FfiConverterUInt64.lower(timeoutMs),$0
+    )
+})
+}
+    
+    /**
+     * Transport route the underlying session was established on.
+     */
+open func route() -> NodeRouteKind  {
+    return try!  FfiConverterTypeNodeRouteKind_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_nodestream_route(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Send clean EOF on the outbound half of this stream.
+     */
+open func shutdown()  {try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_nodestream_shutdown(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Multiplexed stream identifier unique within the peer session.
+     */
+open func streamId() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_nodestream_stream_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Write all bytes in `data` to the stream (respecting credit backpressure).
+     *
+     * Pass `deadline_ms == 0` to wait without a timeout.
+     */
+open func write(data: Data, deadlineMs: UInt64)throws   {try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_nodestream_write(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),
+        FfiConverterUInt64.lower(deadlineMs),$0
+    )
+}
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNodeStream: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = NodeStream
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> NodeStream {
+        return NodeStream(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: NodeStream) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NodeStream {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: NodeStream, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeStream_lift(_ pointer: UnsafeMutableRawPointer) throws -> NodeStream {
+    return try FfiConverterTypeNodeStream.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeStream_lower(_ value: NodeStream) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeNodeStream.lower(value)
 }
 
 
@@ -4934,6 +5230,11 @@ public struct NodeConfigDto {
      */
     public var dataDir: String
     /**
+     * Optional existing 32-byte Ed25519 identity seed managed by the host app.
+     * When `None`, loads or generates `data_dir/identity.seed`.
+     */
+    public var identitySeed: Data?
+    /**
      * UDP discovery port (`0` = ephemeral, useful in tests).
      */
     public var discoveryPort: UInt16
@@ -4959,6 +5260,10 @@ public struct NodeConfigDto {
          * Directory where `identity.seed`, `trust_store.json`, and `peer_addrs.json` live.
          */dataDir: String, 
         /**
+         * Optional existing 32-byte Ed25519 identity seed managed by the host app.
+         * When `None`, loads or generates `data_dir/identity.seed`.
+         */identitySeed: Data?, 
+        /**
          * UDP discovery port (`0` = ephemeral, useful in tests).
          */discoveryPort: UInt16, 
         /**
@@ -4970,6 +5275,7 @@ public struct NodeConfigDto {
         self.product = product
         self.deviceName = deviceName
         self.dataDir = dataDir
+        self.identitySeed = identitySeed
         self.discoveryPort = discoveryPort
         self.tcpPort = tcpPort
         self.transport = transport
@@ -4992,6 +5298,9 @@ extension NodeConfigDto: Equatable, Hashable {
         if lhs.dataDir != rhs.dataDir {
             return false
         }
+        if lhs.identitySeed != rhs.identitySeed {
+            return false
+        }
         if lhs.discoveryPort != rhs.discoveryPort {
             return false
         }
@@ -5008,6 +5317,7 @@ extension NodeConfigDto: Equatable, Hashable {
         hasher.combine(product)
         hasher.combine(deviceName)
         hasher.combine(dataDir)
+        hasher.combine(identitySeed)
         hasher.combine(discoveryPort)
         hasher.combine(tcpPort)
         hasher.combine(transport)
@@ -5026,6 +5336,7 @@ public struct FfiConverterTypeNodeConfigDto: FfiConverterRustBuffer {
                 product: FfiConverterString.read(from: &buf), 
                 deviceName: FfiConverterString.read(from: &buf), 
                 dataDir: FfiConverterString.read(from: &buf), 
+                identitySeed: FfiConverterOptionData.read(from: &buf), 
                 discoveryPort: FfiConverterUInt16.read(from: &buf), 
                 tcpPort: FfiConverterUInt16.read(from: &buf), 
                 transport: FfiConverterTypeNodeTransportPolicyDto.read(from: &buf)
@@ -5036,6 +5347,7 @@ public struct FfiConverterTypeNodeConfigDto: FfiConverterRustBuffer {
         FfiConverterString.write(value.product, into: &buf)
         FfiConverterString.write(value.deviceName, into: &buf)
         FfiConverterString.write(value.dataDir, into: &buf)
+        FfiConverterOptionData.write(value.identitySeed, into: &buf)
         FfiConverterUInt16.write(value.discoveryPort, into: &buf)
         FfiConverterUInt16.write(value.tcpPort, into: &buf)
         FfiConverterTypeNodeTransportPolicyDto.write(value.transport, into: &buf)
@@ -7166,6 +7478,14 @@ public enum NodeFfiError: Swift.Error {
          */detail: String
     )
     /**
+     * A blocking stream read or write timed out.
+     */
+    case Timeout(
+        /**
+         * Context about the timed-out operation.
+         */detail: String
+    )
+    /**
      * The node has already been shut down.
      */
     case Closed
@@ -7203,7 +7523,10 @@ public struct FfiConverterTypeNodeFfiError: FfiConverterRustBuffer {
         case 6: return .SendFailed(
             detail: try FfiConverterString.read(from: &buf)
             )
-        case 7: return .Closed
+        case 7: return .Timeout(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 8: return .Closed
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -7246,8 +7569,13 @@ public struct FfiConverterTypeNodeFfiError: FfiConverterRustBuffer {
             FfiConverterString.write(detail, into: &buf)
             
         
-        case .Closed:
+        case let .Timeout(detail):
             writeInt(&buf, Int32(7))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case .Closed:
+            writeInt(&buf, Int32(8))
         
         }
     }
@@ -8623,6 +8951,11 @@ public protocol NodeEventListener: AnyObject, Sendable {
     func onMessage(fingerprint: String, route: NodeRouteKind, payload: Data) 
     
     /**
+     * A locally Full-trusted peer opened a multiplexed duplex [`NodeStream`].
+     */
+    func onStreamOpened(stream: NodeStream) 
+    
+    /**
      * Diagnostic / health state transition (e.g. discovery bind recovery or mailbox state).
      */
     func onHealthChanged(code: String, detail: String) 
@@ -8680,6 +9013,30 @@ fileprivate struct UniffiCallbackInterfaceNodeEventListener {
                      fingerprint: try FfiConverterString.lift(fingerprint),
                      route: try FfiConverterTypeNodeRouteKind_lift(route),
                      payload: try FfiConverterData.lift(payload)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onStreamOpened: { (
+            uniffiHandle: UInt64,
+            stream: UnsafeMutableRawPointer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceNodeEventListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onStreamOpened(
+                     stream: try FfiConverterTypeNodeStream_lift(stream)
                 )
             }
 
@@ -10672,6 +11029,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_luciola_uniffi_checksum_method_luciolanode_notify_network_changed() != 19348) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_open_stream() != 61682) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_peer_route() != 54151) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_luciola_uniffi_checksum_method_luciolanode_peers() != 3648) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10694,6 +11057,30 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_luciolanode_update_transport_policy() != 3674) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodestream_is_initiator() != 20246) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodestream_label() != 10124) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodestream_peer_fingerprint() != 8332) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodestream_read() != 24947) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodestream_route() != 18104) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodestream_shutdown() != 52669) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodestream_stream_id() != 16392) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodestream_write() != 55187) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_replayguard_check() != 10863) {
@@ -10939,7 +11326,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_message() != 36142) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_health_changed() != 35459) {
+    if (uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_stream_opened() != 10029) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_health_changed() != 51747) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_onpeerdiscovered_on_peer_discovered() != 64667) {

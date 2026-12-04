@@ -302,7 +302,14 @@ typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod1)(uint64_t, RustBu
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD2
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD2
-typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod2)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod2)(uint64_t, void*_Nonnull, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD3
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD3
+typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod3)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
@@ -380,7 +387,8 @@ typedef struct UniffiVTableCallbackInterfaceLogSink {
 typedef struct UniffiVTableCallbackInterfaceNodeEventListener {
     UniffiCallbackInterfaceNodeEventListenerMethod0 _Nonnull onPeerChanged;
     UniffiCallbackInterfaceNodeEventListenerMethod1 _Nonnull onMessage;
-    UniffiCallbackInterfaceNodeEventListenerMethod2 _Nonnull onHealthChanged;
+    UniffiCallbackInterfaceNodeEventListenerMethod2 _Nonnull onStreamOpened;
+    UniffiCallbackInterfaceNodeEventListenerMethod3 _Nonnull onHealthChanged;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceNodeEventListener;
 
@@ -534,6 +542,16 @@ RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_fingerprint(void*_Nonnull
 void uniffi_luciola_uniffi_fn_method_luciolanode_notify_network_changed(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_OPEN_STREAM
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_OPEN_STREAM
+void*_Nonnull uniffi_luciola_uniffi_fn_method_luciolanode_open_stream(void*_Nonnull ptr, RustBuffer fingerprint, RustBuffer label, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_PEER_ROUTE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_PEER_ROUTE
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_peer_route(void*_Nonnull ptr, RustBuffer fingerprint, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_PEERS
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_PEERS
 RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_peers(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -572,6 +590,56 @@ uint16_t uniffi_luciola_uniffi_fn_method_luciolanode_tcp_port(void*_Nonnull ptr,
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_UPDATE_TRANSPORT_POLICY
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_UPDATE_TRANSPORT_POLICY
 void uniffi_luciola_uniffi_fn_method_luciolanode_update_transport_policy(void*_Nonnull ptr, RustBuffer policy, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_CLONE_NODESTREAM
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_CLONE_NODESTREAM
+void*_Nonnull uniffi_luciola_uniffi_fn_clone_nodestream(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FREE_NODESTREAM
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FREE_NODESTREAM
+void uniffi_luciola_uniffi_fn_free_nodestream(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_IS_INITIATOR
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_IS_INITIATOR
+int8_t uniffi_luciola_uniffi_fn_method_nodestream_is_initiator(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_LABEL
+RustBuffer uniffi_luciola_uniffi_fn_method_nodestream_label(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_PEER_FINGERPRINT
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_PEER_FINGERPRINT
+RustBuffer uniffi_luciola_uniffi_fn_method_nodestream_peer_fingerprint(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_READ
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_READ
+RustBuffer uniffi_luciola_uniffi_fn_method_nodestream_read(void*_Nonnull ptr, uint32_t max_bytes, uint64_t timeout_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_ROUTE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_ROUTE
+RustBuffer uniffi_luciola_uniffi_fn_method_nodestream_route(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_SHUTDOWN
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_SHUTDOWN
+void uniffi_luciola_uniffi_fn_method_nodestream_shutdown(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_STREAM_ID
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_STREAM_ID
+uint32_t uniffi_luciola_uniffi_fn_method_nodestream_stream_id(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_WRITE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_NODESTREAM_WRITE
+void uniffi_luciola_uniffi_fn_method_nodestream_write(void*_Nonnull ptr, RustBuffer data, uint64_t deadline_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_CLONE_REPLAYGUARD
@@ -1953,6 +2021,18 @@ uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_notify_network_change
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_OPEN_STREAM
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_OPEN_STREAM
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_open_stream(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_PEER_ROUTE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_PEER_ROUTE
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_peer_route(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_PEERS
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_PEERS
 uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_peers(void
@@ -1998,6 +2078,54 @@ uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_tcp_port(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_UPDATE_TRANSPORT_POLICY
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_UPDATE_TRANSPORT_POLICY
 uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_update_transport_policy(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_IS_INITIATOR
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_IS_INITIATOR
+uint16_t uniffi_luciola_uniffi_checksum_method_nodestream_is_initiator(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_LABEL
+uint16_t uniffi_luciola_uniffi_checksum_method_nodestream_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_PEER_FINGERPRINT
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_PEER_FINGERPRINT
+uint16_t uniffi_luciola_uniffi_checksum_method_nodestream_peer_fingerprint(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_READ
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_READ
+uint16_t uniffi_luciola_uniffi_checksum_method_nodestream_read(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_ROUTE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_ROUTE
+uint16_t uniffi_luciola_uniffi_checksum_method_nodestream_route(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_SHUTDOWN
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_SHUTDOWN
+uint16_t uniffi_luciola_uniffi_checksum_method_nodestream_shutdown(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_STREAM_ID
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_STREAM_ID
+uint16_t uniffi_luciola_uniffi_checksum_method_nodestream_stream_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_WRITE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODESTREAM_WRITE
+uint16_t uniffi_luciola_uniffi_checksum_method_nodestream_write(void
     
 );
 #endif
@@ -2484,6 +2612,12 @@ uint16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_peer_changed
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_MESSAGE
 uint16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_message(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_STREAM_OPENED
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_STREAM_OPENED
+uint16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_stream_opened(void
     
 );
 #endif
