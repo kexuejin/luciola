@@ -1233,6 +1233,14 @@ impl LuciolaNode {
             epoch = knock.epoch,
             "received standby mailbox wakeup knock; dialing WAN rendezvous"
         );
+        // Drop any stale WAN session for this peer before accepting a fresh
+        // wakeup rendezvous so old Relay WebSockets are cleaned up promptly.
+        if matches!(
+            self.current_route(&knock.from_fingerprint),
+            Some(NodeRoute::WanHolePunched | NodeRoute::WanRelay)
+        ) {
+            self.disconnect_peer(&knock.from_fingerprint);
+        }
         let cfg = WanConfig {
             signaling_endpoint: policy.wan.signaling_endpoint,
             room: knock.room,
@@ -1284,42 +1292,50 @@ impl LuciolaNode {
         let psk = derive_wan_link_psk(self.identity_seed.as_slice(), peer_pk)
             .map_err(|e| e.to_string())?;
         let epoch = current_epoch();
-        let room = derive_rendezvous_room_id_flexible(
-            &self.my_public_key,
-            peer_pk,
-            Some(&psk),
-            Some(epoch),
-        );
+        // Mint a fresh per-attempt 128-bit room id for knock-initiated WAN
+        // rendezvous so rapid reconnects within the same 10-minute epoch never
+        // collide with a half-open Durable Object socket (HTTP 409 Conflict).
+        let mut room_bytes = [0u8; 16];
+        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut room_bytes);
+        let mut knock_room = String::with_capacity(32);
+        for b in room_bytes {
+            use std::fmt::Write as _;
+            let _ = write!(&mut knock_room, "{b:02x}");
+        }
 
-        // Wake the peer's standby mailbox (best-effort: even if an older server
-        // doesn't implement /knock yet, we still proceed to connect_wan).
-        let effective_epoch = match send_knock(
+        // Wake the peer's standby mailbox (best-effort: if an older server
+        // doesn't implement /knock yet, fall back to the deterministic room).
+        let (effective_room, effective_epoch) = match send_knock(
             &wan.signaling_endpoint,
             &self.identity_seed,
             &self.my_public_key,
             peer_pk,
-            &room,
+            &knock_room,
             epoch,
             Duration::from_secs(8),
             wan.proxy.as_deref(),
         )
         .await
         {
-            Ok(outcome) => outcome.server_epoch.unwrap_or(epoch),
+            Ok(outcome) => {
+                // Only switch epoch if send_knock retried past a ±1 skew;
+                // otherwise keep the exact epoch sealed into KnockPayload.
+                let sealed_epoch = match outcome.server_epoch {
+                    Some(se) if se.abs_diff(epoch) > 1 => se,
+                    _ => epoch,
+                };
+                (knock_room, sealed_epoch)
+            }
             Err(e) => {
                 warn!(peer = %fingerprint, error = %e, "mailbox knock did not complete; proceeding with direct rendezvous");
-                epoch
+                let static_room = derive_rendezvous_room_id_flexible(
+                    &self.my_public_key,
+                    peer_pk,
+                    Some(&psk),
+                    Some(epoch),
+                );
+                (static_room, epoch)
             }
-        };
-        let effective_room = if effective_epoch == epoch {
-            room
-        } else {
-            derive_rendezvous_room_id_flexible(
-                &self.my_public_key,
-                peer_pk,
-                Some(&psk),
-                Some(effective_epoch),
-            )
         };
 
         let cfg = WanConfig {
