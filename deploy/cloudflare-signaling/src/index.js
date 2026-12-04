@@ -4,14 +4,25 @@ import {
   currentEpoch,
   EPOCH_SECONDS,
   frameSize,
+  KNOCK_TTL_MS,
+  knockAuthPayload,
+  MAILBOX_PENDING_MAX,
+  mailboxAuthPayload,
+  MAX_KNOCK_BYTES,
   MAX_MESSAGE_BYTES,
   nextJoinBudget,
+  nextKnockBudget,
   nextMessageBudget,
   ROOM_TTL_MS,
+  validateKnockParams,
+  validateMailboxParams,
   validateParams,
   verifyEd25519,
 } from "./auth.js";
 import { notifyPeerOnlineWhenReady, sendSafely, shouldNotifyPeerOnline } from "./peer-online.js";
+
+const KNOCK_PREFIX = "knock:";
+const KNOCK_SEQ_KEY = "knockSeq";
 
 /**
  * Frames that arrive while the room holds fewer than two sockets are stored
@@ -59,10 +70,46 @@ export default {
           service: "luciola-signaling",
           epoch: currentEpoch(now),
           epoch_seconds: EPOCH_SECONDS,
+          mailbox: true,
           version: env.LUCIOLA_SIGNALING_VERSION ?? "dev",
         },
         { headers: { "cache-control": "no-store" } },
       );
+    }
+
+    if (url.pathname === "/mailbox") {
+      const upgradeHeader = request.headers.get("Upgrade");
+      if (!upgradeHeader || upgradeHeader.toLowerCase() !== "websocket") {
+        return new Response("Expected WebSocket Upgrade header", { status: 426 });
+      }
+      const checked = validateMailboxParams(url.searchParams);
+      if (!checked.ok) {
+        return new Response(checked.message, { status: checked.status });
+      }
+      const { owner, nonce, epoch, sig } = checked.value;
+      const payload = mailboxAuthPayload({ owner, epoch, nonce });
+      if (!(await verifyEd25519(owner, payload, sig))) {
+        return new Response("Unauthorized: invalid Ed25519 signature", { status: 401 });
+      }
+      const doId = env.RENDEZVOUS.idFromName(`mailbox:${owner}`);
+      return env.RENDEZVOUS.get(doId).fetch(request);
+    }
+
+    if (url.pathname === "/knock") {
+      if (request.method !== "POST") {
+        return new Response("Method Not Allowed", { status: 405 });
+      }
+      const checked = validateKnockParams(url.searchParams);
+      if (!checked.ok) {
+        return new Response(checked.message, { status: checked.status });
+      }
+      const { to, from, nonce, epoch, sig } = checked.value;
+      const payload = knockAuthPayload({ to, from, epoch, nonce });
+      if (!(await verifyEd25519(from, payload, sig))) {
+        return new Response("Unauthorized: invalid Ed25519 signature", { status: 401 });
+      }
+      const doId = env.RENDEZVOUS.idFromName(`mailbox:${to}`);
+      return env.RENDEZVOUS.get(doId).fetch(request);
     }
 
     if (url.pathname !== "/ws") {
@@ -114,7 +161,14 @@ export class RendezvousRoom extends DurableObject {
   }
 
   async fetch(request) {
-    const p = new URL(request.url).searchParams;
+    const url = new URL(request.url);
+    if (url.pathname === "/mailbox") {
+      return this.handleMailboxSubscribe(url);
+    }
+    if (url.pathname === "/knock") {
+      return this.handleMailboxKnock(request, url);
+    }
+    const p = url.searchParams;
     const peer = p.get("peer");
     const epoch = p.get("epoch");
     const nonce = p.get("nonce");
@@ -198,6 +252,171 @@ export class RendezvousRoom extends DurableObject {
     return response;
   }
 
+  async handleMailboxSubscribe(url) {
+    const p = url.searchParams;
+    const owner = p.get("owner");
+    const epoch = p.get("epoch");
+    const nonce = p.get("nonce");
+    if (!owner || !epoch || !nonce) {
+      return new Response("Missing authenticated query parameters", { status: 400 });
+    }
+
+    const now = Date.now();
+    const join = nextJoinBudget(await this.ctx.storage.get("joinRate"), now);
+    if (!join.allowed) {
+      return new Response("Rate limited", { status: 429 });
+    }
+    await this.ctx.storage.put("joinRate", { minute: join.minute, count: join.count });
+
+    const replayKey = `nonce:mb:${owner}:${nonce}`;
+    if ((await this.ctx.storage.get(replayKey)) !== undefined) {
+      return new Response("Unauthorized: nonce already used", { status: 401 });
+    }
+    await this.ctx.storage.put(replayKey, now);
+
+    // Replace any stale half-open standby WebSocket for this owner.
+    for (const existing of this.ctx.getWebSockets()) {
+      try {
+        existing.close(1000, "replaced by newer mailbox session");
+      } catch {
+        // Ignore already-closed sockets.
+      }
+    }
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({
+      kind: "mailbox",
+      owner,
+      epoch: Number(epoch),
+      joinedAt: now,
+      windowSec: Math.floor(now / 1000),
+      windowCount: 0,
+    });
+
+    // Deliver unexpired queued knocks that arrived while the owner was reconnecting.
+    const queued = await this.ctx.storage.list({ prefix: KNOCK_PREFIX });
+    if (queued.size > 0) {
+      for (const item of queued.values()) {
+        if (item && typeof item.expiresAt === "number" && item.expiresAt > now && item.envelope) {
+          sendSafely(server, item.envelope);
+        }
+      }
+      await this.ctx.storage.delete([...queued.keys()]);
+      await this.ctx.storage.delete(KNOCK_SEQ_KEY);
+    }
+
+    await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      headers: { "x-luciola-epoch": String(currentEpoch(now)) },
+    });
+  }
+
+  async handleMailboxKnock(request, url) {
+    const p = url.searchParams;
+    const to = p.get("to");
+    const from = p.get("from");
+    const epoch = p.get("epoch");
+    const nonce = p.get("nonce");
+    if (!to || !from || !epoch || !nonce) {
+      return new Response("Missing authenticated query parameters", { status: 400 });
+    }
+
+    const now = Date.now();
+    const budget = nextKnockBudget(await this.ctx.storage.get("knockRate"), now);
+    if (!budget.allowed) {
+      return new Response("Rate limited", { status: 429 });
+    }
+    await this.ctx.storage.put("knockRate", { minute: budget.minute, count: budget.count });
+
+    const replayKey = `nonce:knock:${from}:${nonce}`;
+    if ((await this.ctx.storage.get(replayKey)) !== undefined) {
+      return new Response("Unauthorized: nonce already used", { status: 401 });
+    }
+    await this.ctx.storage.put(replayKey, now);
+
+    const body = await request.text();
+    const size = frameSize(body);
+    if (size === 0 || size > MAX_KNOCK_BYTES) {
+      return new Response("Invalid knock payload size", { status: 400 });
+    }
+
+    // Blind envelope: the Worker never decrypts or inspects `payload`.
+    const envelope = JSON.stringify({
+      type: "knock",
+      from,
+      epoch: Number(epoch),
+      nonce,
+      payload: body,
+    });
+
+    const sockets = this.ctx.getWebSockets();
+    let delivered = false;
+    for (const ws of sockets) {
+      const att = ws.deserializeAttachment();
+      if (att && att.kind === "mailbox" && att.owner === to) {
+        if (sendSafely(ws, envelope)) {
+          delivered = true;
+        }
+      }
+    }
+
+    await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
+
+    if (delivered) {
+      return Response.json(
+        { delivered: true, queued: false, epoch: currentEpoch(now) },
+        {
+          status: 200,
+          headers: {
+            "cache-control": "no-store",
+            "x-luciola-epoch": String(currentEpoch(now)),
+          },
+        },
+      );
+    }
+
+    // Owner is temporarily disconnected: queue briefly so a reconnecting host
+    // picks up the wakeup immediately upon subscribing.
+    const existing = await this.ctx.storage.list({ prefix: KNOCK_PREFIX });
+    const expiredKeys = [];
+    const liveKeys = [];
+    for (const [k, v] of existing.entries()) {
+      if (!v || typeof v.expiresAt !== "number" || v.expiresAt <= now) {
+        expiredKeys.push(k);
+      } else {
+        liveKeys.push(k);
+      }
+    }
+    if (expiredKeys.length > 0) {
+      await this.ctx.storage.delete(expiredKeys);
+    }
+    if (liveKeys.length >= MAILBOX_PENDING_MAX) {
+      const drop = liveKeys.slice(0, liveKeys.length - MAILBOX_PENDING_MAX + 1);
+      await this.ctx.storage.delete(drop);
+    }
+    const seq = ((await this.ctx.storage.get(KNOCK_SEQ_KEY)) ?? 0) + 1;
+    await this.ctx.storage.put(KNOCK_SEQ_KEY, seq);
+    await this.ctx.storage.put(`${KNOCK_PREFIX}${String(seq).padStart(12, "0")}`, {
+      envelope,
+      expiresAt: now + KNOCK_TTL_MS,
+    });
+
+    return Response.json(
+      { delivered: false, queued: true, epoch: currentEpoch(now) },
+      {
+        status: 202,
+        headers: {
+          "cache-control": "no-store",
+          "x-luciola-epoch": String(currentEpoch(now)),
+        },
+      },
+    );
+  }
+
   async webSocketMessage(ws, message) {
     // Cap before forwarding: a peer must not be able to push unbounded bytes
     // through the relay. 32 KiB matches the Rust client's receive cap.
@@ -217,6 +436,14 @@ export class RendezvousRoom extends DurableObject {
       windowSec: budget.windowSec,
       windowCount: budget.windowCount,
     });
+
+    // Standby mailbox sockets only receive knocks; answer optional app pings.
+    if (att.kind === "mailbox") {
+      if (typeof message === "string" && message.includes('"ping"')) {
+        sendSafely(ws, JSON.stringify({ type: "pong", epoch: currentEpoch() }));
+      }
+      return;
+    }
 
     // No second socket yet: keep the frame for replay instead of dropping it
     // on the floor. Still rate-limited and size-capped above, and bounded in
@@ -241,7 +468,11 @@ export class RendezvousRoom extends DurableObject {
   }
 
   async webSocketClose(ws) {
-    const peer = ws.deserializeAttachment()?.peer || "unknown";
+    const att = ws.deserializeAttachment();
+    if (att && att.kind === "mailbox") {
+      return;
+    }
+    const peer = att?.peer || "unknown";
     for (const other of this.ctx.getWebSockets()) {
       if (other !== ws) {
         sendSafely(other, JSON.stringify({ type: "peer_offline", peer }));

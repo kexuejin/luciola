@@ -368,6 +368,192 @@ public expect open class DiscoverySession: Disposable, DiscoverySessionInterface
 
 
 /**
+ * Unified, zero-boilerplate Luciola peer connectivity node.
+ */
+public interface LuciolaNodeInterface {
+    
+    /**
+     * Record known LAN/Overlay addresses for a peer explicitly (e.g. from a
+     * scanned QR code or static peer config).
+     */
+    public fun `addPeerAddresses`(`fingerprint`: kotlin.String, `lanAddrs`: List<kotlin.String>, `overlayAddrs`: List<kotlin.String>, `tcpPort`: kotlin.UShort)
+    
+    /**
+     * Establish a session with a locally Full-trusted peer across
+     * **LAN → Overlay VPN → WAN (Mailbox Knock + STUN / Relay)**.
+     */
+    @Throws(NodeFfiException::class)
+    public fun `connectPeer`(`fingerprint`: kotlin.String): NodeRouteKind
+    
+    /**
+     * Local canonical `sha256:<hex>` fingerprint.
+     */
+    public fun `fingerprint`(): kotlin.String
+    
+    /**
+     * Notify the node that OS connectivity changed (Wi-Fi ↔ cellular, VPN
+     * toggled, or device wake). Immediately refreshes discovery, wakes the
+     * standby mailbox, and reconnects disconnected Full-trust peers.
+     */
+    public fun `notifyNetworkChanged`()
+    
+    /**
+     * Snapshot of all locally trusted peers and their current route state.
+     */
+    public fun `peers`(): List<NodePeerSnapshotDto>
+    
+    /**
+     * Local 32-byte Ed25519 public key.
+     */
+    public fun `publicKey`(): kotlin.ByteArray
+    
+    /**
+     * Revoke local trust for `fingerprint` and drop any live session immediately.
+     */
+    @Throws(NodeFfiException::class)
+    public fun `revokeTrust`(`fingerprint`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * Send an application payload to a Full-trust peer, automatically
+     * connecting over LAN, Overlay, or WAN if disconnected.
+     */
+    @Throws(NodeFfiException::class)
+    public fun `send`(`fingerprint`: kotlin.String, `payload`: kotlin.ByteArray): NodeRouteKind
+    
+    /**
+     * Grant or update local trust for a peer (R8: local user approval only).
+     * Returns the canonical `sha256:<hex>` fingerprint.
+     */
+    @Throws(NodeFfiException::class)
+    public fun `setTrust`(`name`: kotlin.String, `publicKey`: kotlin.ByteArray, `level`: TrustLevel): kotlin.String
+    
+    /**
+     * Gracefully shut down discovery, standby mailbox, and active peer sessions.
+     */
+    public fun `shutdown`()
+    
+    /**
+     * Bound dual-stack TCP port.
+     */
+    public fun `tcpPort`(): kotlin.UShort
+    
+    /**
+     * Update transport policy at runtime without restarting the node.
+     */
+    @Throws(NodeFfiException::class)
+    public fun `updateTransportPolicy`(`policy`: NodeTransportPolicyDto)
+    
+    public companion object
+}
+
+
+/**
+ * Unified, zero-boilerplate Luciola peer connectivity node.
+ */
+public expect open class LuciolaNode: Disposable, LuciolaNodeInterface {
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("ConvertSecondaryConstructorToPrimary")
+    public constructor(noPointer: NoPointer)
+
+    
+
+    override fun destroy()
+    override fun close()
+
+    
+    /**
+     * Record known LAN/Overlay addresses for a peer explicitly (e.g. from a
+     * scanned QR code or static peer config).
+     */
+    public override fun `addPeerAddresses`(`fingerprint`: kotlin.String, `lanAddrs`: List<kotlin.String>, `overlayAddrs`: List<kotlin.String>, `tcpPort`: kotlin.UShort)
+    
+    /**
+     * Establish a session with a locally Full-trusted peer across
+     * **LAN → Overlay VPN → WAN (Mailbox Knock + STUN / Relay)**.
+     */
+    @Throws(NodeFfiException::class)
+    public override fun `connectPeer`(`fingerprint`: kotlin.String): NodeRouteKind
+    
+    /**
+     * Local canonical `sha256:<hex>` fingerprint.
+     */
+    public override fun `fingerprint`(): kotlin.String
+    
+    /**
+     * Notify the node that OS connectivity changed (Wi-Fi ↔ cellular, VPN
+     * toggled, or device wake). Immediately refreshes discovery, wakes the
+     * standby mailbox, and reconnects disconnected Full-trust peers.
+     */
+    public override fun `notifyNetworkChanged`()
+    
+    /**
+     * Snapshot of all locally trusted peers and their current route state.
+     */
+    public override fun `peers`(): List<NodePeerSnapshotDto>
+    
+    /**
+     * Local 32-byte Ed25519 public key.
+     */
+    public override fun `publicKey`(): kotlin.ByteArray
+    
+    /**
+     * Revoke local trust for `fingerprint` and drop any live session immediately.
+     */
+    @Throws(NodeFfiException::class)
+    public override fun `revokeTrust`(`fingerprint`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * Send an application payload to a Full-trust peer, automatically
+     * connecting over LAN, Overlay, or WAN if disconnected.
+     */
+    @Throws(NodeFfiException::class)
+    public override fun `send`(`fingerprint`: kotlin.String, `payload`: kotlin.ByteArray): NodeRouteKind
+    
+    /**
+     * Grant or update local trust for a peer (R8: local user approval only).
+     * Returns the canonical `sha256:<hex>` fingerprint.
+     */
+    @Throws(NodeFfiException::class)
+    public override fun `setTrust`(`name`: kotlin.String, `publicKey`: kotlin.ByteArray, `level`: TrustLevel): kotlin.String
+    
+    /**
+     * Gracefully shut down discovery, standby mailbox, and active peer sessions.
+     */
+    public override fun `shutdown`()
+    
+    /**
+     * Bound dual-stack TCP port.
+     */
+    public override fun `tcpPort`(): kotlin.UShort
+    
+    /**
+     * Update transport policy at runtime without restarting the node.
+     */
+    @Throws(NodeFfiException::class)
+    public override fun `updateTransportPolicy`(`policy`: NodeTransportPolicyDto)
+    
+
+    public companion object {
+        
+        /**
+         * Start a unified [`LuciolaNode`] with automatic LAN, Overlay, and WAN
+         * connectivity.
+         */
+        @Throws(NodeFfiException::class)
+        public fun `start`(`config`: NodeConfigDto, `listener`: NodeEventListener): LuciolaNode
+        
+    }
+    
+}
+
+
+
+
+/**
  * Bounded sliding-window FIFO replay guard for stateless control and pairing frames.
  */
 public interface ReplayGuardInterface {
@@ -1889,6 +2075,138 @@ public data class ManualPeer (
 
 
 /**
+ * Startup configuration for [`LuciolaNode::start`].
+ */
+
+public data class NodeConfigDto (
+    /**
+     * Application product label for isolating beacons on shared UDP ports.
+     */
+    var `product`: kotlin.String, 
+    /**
+     * Human-readable name advertised to peers.
+     */
+    var `deviceName`: kotlin.String, 
+    /**
+     * Directory where `identity.seed`, `trust_store.json`, and `peer_addrs.json` live.
+     */
+    var `dataDir`: kotlin.String, 
+    /**
+     * UDP discovery port (`0` = ephemeral, useful in tests).
+     */
+    var `discoveryPort`: kotlin.UShort, 
+    /**
+     * TCP listener port (`0` = ephemeral).
+     */
+    var `tcpPort`: kotlin.UShort, 
+    /**
+     * Transport policy (use [`default_seamless_transport_policy`] for LAN + Overlay + WAN).
+     */
+    var `transport`: NodeTransportPolicyDto
+) {
+    public companion object
+}
+
+
+
+/**
+ * Observable snapshot of a peer managed by [`LuciolaNode`].
+ */
+
+public data class NodePeerSnapshotDto (
+    /**
+     * Canonical `sha256:<hex>` fingerprint of the peer's Ed25519 key.
+     */
+    var `fingerprint`: kotlin.String, 
+    /**
+     * Human-readable device name.
+     */
+    var `name`: kotlin.String, 
+    /**
+     * Local trust level (`None` if revoked or unknown).
+     */
+    var `trustLevel`: TrustLevel?, 
+    /**
+     * Current active route (`Offline` when disconnected).
+     */
+    var `route`: NodeRouteKind, 
+    /**
+     * Convenience mirror of `route != Offline`.
+     */
+    var `connected`: kotlin.Boolean, 
+    /**
+     * Recorded physical LAN addresses.
+     */
+    var `lanAddrs`: List<kotlin.String>, 
+    /**
+     * Recorded Overlay VPN unicast addresses.
+     */
+    var `overlayAddrs`: List<kotlin.String>, 
+    /**
+     * Last observation epoch milliseconds.
+     */
+    var `lastSeenMs`: kotlin.ULong
+) {
+    public companion object
+}
+
+
+
+/**
+ * Unified transport policy for [`LuciolaNode`].
+ */
+
+public data class NodeTransportPolicyDto (
+    /**
+     * Discover and connect directly over physical LAN.
+     */
+    var `enableLan`: kotlin.Boolean, 
+    /**
+     * Discover and connect directly over Overlay VPNs (ZeroTier / Tailscale / WireGuard).
+     */
+    var `enableOverlay`: kotlin.Boolean, 
+    /**
+     * Automatic WAN wakeup and failover policy for locally Full-trusted peers.
+     */
+    var `wan`: NodeWanPolicyDto
+) {
+    public companion object
+}
+
+
+
+/**
+ * WAN transport policy inside [`NodeTransportPolicyDto`].
+ */
+
+public data class NodeWanPolicyDto (
+    /**
+     * Enable automatic WAN standby mailbox and off-LAN failover for Full-trust peers.
+     */
+    var `enabled`: kotlin.Boolean, 
+    /**
+     * Signaling endpoint (`wss://.../ws`, or loopback `ws://.../ws` in tests).
+     */
+    var `signalingEndpoint`: kotlin.String, 
+    /**
+     * Permit encrypted relay fallback when UDP hole punching cannot traverse NAT.
+     */
+    var `allowRelay`: kotlin.Boolean, 
+    /**
+     * Attempt STUN + UDP hole punching before falling back to relay.
+     */
+    var `enableHolePunching`: kotlin.Boolean, 
+    /**
+     * Optional HTTP CONNECT proxy (`None` = honour env vars, `Some("")` = direct).
+     */
+    var `proxy`: kotlin.String?
+) {
+    public companion object
+}
+
+
+
+/**
  * Canonical pairing payload. `fingerprint` is the host's identity
  * fingerprint — bind trust on it; `pin` is the optional 6-digit compare.
  */
@@ -2443,6 +2761,139 @@ public enum class DialStatus {
 
 
 /**
+ * Errors returned by [`LuciolaNode`] operations.
+ */
+public sealed class NodeFfiException: kotlin.Exception() {
+    
+    /**
+     * Filesystem or socket I/O error.
+     */
+    public class Io(
+        /**
+         * Underlying OS error message.
+         */
+        public val `detail`: kotlin.String,
+    ) : NodeFfiException() {
+        override val message: String
+            get() = "detail=${ `detail` }"
+    }
+    
+    /**
+     * UDP discovery bind error.
+     */
+    public class Discovery(
+        /**
+         * Underlying discovery error message.
+         */
+        public val `detail`: kotlin.String,
+    ) : NodeFfiException() {
+        override val message: String
+            get() = "detail=${ `detail` }"
+    }
+    
+    /**
+     * Peer is not locally Full-trusted (R8).
+     */
+    public class NotTrusted(
+        /**
+         * Fingerprint of the untrusted peer.
+         */
+        public val `fingerprint`: kotlin.String,
+    ) : NodeFfiException() {
+        override val message: String
+            get() = "fingerprint=${ `fingerprint` }"
+    }
+    
+    /**
+     * Invalid key or configuration parameter.
+     */
+    public class InvalidArgument(
+        /**
+         * Explanation of the invalid parameter.
+         */
+        public val `detail`: kotlin.String,
+    ) : NodeFfiException() {
+        override val message: String
+            get() = "detail=${ `detail` }"
+    }
+    
+    /**
+     * All enabled routes (LAN, Overlay, WAN) failed to reach the peer.
+     */
+    public class Unreachable(
+        /**
+         * Aggregated per-tier diagnostics.
+         */
+        public val `detail`: kotlin.String,
+    ) : NodeFfiException() {
+        override val message: String
+            get() = "detail=${ `detail` }"
+    }
+    
+    /**
+     * Sending a frame over the established channel failed.
+     */
+    public class SendFailed(
+        /**
+         * Underlying send error message.
+         */
+        public val `detail`: kotlin.String,
+    ) : NodeFfiException() {
+        override val message: String
+            get() = "detail=${ `detail` }"
+    }
+    
+    /**
+     * The node has already been shut down.
+     */
+    public class Closed(
+    ) : NodeFfiException() {
+        override val message: String
+            get() = ""
+    }
+    
+}
+
+
+
+
+/**
+ * Active transport plane for a connected peer.
+ */
+
+
+public enum class NodeRouteKind {
+    
+    /**
+     * No active transport session.
+     */
+    OFFLINE,
+    /**
+     * Direct TCP over physical LAN.
+     */
+    LAN_DIRECT,
+    /**
+     * Direct TCP over Overlay VPN (ZeroTier / Tailscale / WireGuard).
+     */
+    OVERLAY_DIRECT,
+    /**
+     * Direct UDP hole-punched WAN channel.
+     */
+    WAN_HOLE_PUNCHED,
+    /**
+     * End-to-end encrypted relay fallback over WAN signaling.
+     */
+    WAN_RELAY;
+    public companion object
+}
+
+
+
+
+
+
+
+/**
  * Errors surfaced by the relay crypto exports.
  */
 public sealed class RelayCryptoException: kotlin.Exception() {
@@ -2850,6 +3301,33 @@ public interface LogSink {
 
 
 /**
+ * Callback listener invoked on a dedicated OS thread for [`LuciolaNode`] events.
+ */
+public interface NodeEventListener {
+    
+    /**
+     * A peer's route, connection status, trust level, or address book changed.
+     */
+    public fun `onPeerChanged`(`peer`: NodePeerSnapshotDto)
+    
+    /**
+     * An authenticated, encrypted application payload arrived from `fingerprint`.
+     */
+    public fun `onMessage`(`fingerprint`: kotlin.String, `route`: NodeRouteKind, `payload`: kotlin.ByteArray)
+    
+    /**
+     * Diagnostic / health state transition (e.g. discovery bind recovery or mailbox state).
+     */
+    public fun `onHealthChanged`(`code`: kotlin.String, `detail`: kotlin.String)
+    
+    public companion object
+}
+
+
+
+
+
+/**
  * Callbacks from the discovery engine. Products must implement all four;
  * `on_peer_updated` fires on profile/address changes, `on_peer_lost` when a
  * peer exits or ages out (update your peer table), `on_error` reports
@@ -2970,6 +3448,8 @@ public interface TransferListener {
 
 
 
+
+
 /**
  * Retrieve all local addresses including VPN/tunnels (for unicast overlay sync).
  */
@@ -3037,10 +3517,21 @@ public expect fun `connectWanStream`(`config`: WanConfig, `chunkBytes`: kotlin.U
 public expect fun `connectWithPolicy`(`policy`: RoutePolicyKind, `lanBudgetMs`: kotlin.ULong, `lan`: LanDialConfigDto?, `wan`: WanConfig?): WanChannel
 
 /**
+ * Strictly local-network-only policy (Overlay and WAN disabled).
+ */
+public expect fun `defaultLanOnlyTransportPolicy`(): NodeTransportPolicyDto
+
+/**
  * Selection policy shared with the demos: first 3 IPv4 candidates plus the
  * first IPv6 GUA. Feed the result into [race_connect].
  */
 public expect fun `defaultRaceCandidates`(`addresses`: List<kotlin.String>): List<kotlin.String>
+
+/**
+ * Default seamless connectivity policy: LAN + Overlay VPN + automatic WAN enabled
+ * using the built-in Cloudflare Worker signaling endpoint.
+ */
+public expect fun `defaultSeamlessTransportPolicy`(): NodeTransportPolicyDto
 
 /**
  * Derive a deterministic Cloudflare Worker rendezvous room ID from two public keys and an optional PSK.
@@ -3073,6 +3564,12 @@ public expect fun `generateDeviceIdentity`(): DeviceIdentityInfo
  * Detect the current machine's hardware profile, OS, architecture, and form factor.
  */
 public expect fun `getDeviceMeta`(): DeviceMeta
+
+/**
+ * Return `true` if at least one active Overlay VPN interface (ZeroTier / Tailscale /
+ * WireGuard) is present on this device.
+ */
+public expect fun `hasActiveOverlayNic`(): kotlin.Boolean
 
 /**
  * `sha256:<hex>` fingerprint of an Ed25519 public key.
@@ -3114,6 +3611,19 @@ public expect fun `isVirtualNic`(`name`: kotlin.String): kotlin.Boolean
  * Retrieve clean local candidate IP addresses (high-scoring IPv4 and domestic IPv6 GUA/ULA).
  */
 public expect fun `localCandidateAddresses`(): List<kotlin.String>
+
+/**
+ * Return active Overlay VPN unicast IPv4 addresses (ZeroTier / Tailscale / WireGuard),
+ * excluding proxy fake-IP TUNs (`198.18.0.0/15`), loopback, link-local, and `/32` relays.
+ */
+public expect fun `overlayAddresses`(): List<kotlin.String>
+
+/**
+ * Return subnet-directed broadcast addresses for active Overlay VPN interfaces
+ * (e.g. ZeroTier `/16` or `/24` subnets). Excludes point-to-point CGNAT (`100.64.0.0/10`)
+ * and proxy TUNs (`198.18.0.0/15`).
+ */
+public expect fun `overlayBroadcastAddresses`(): List<kotlin.String>
 
 /**
  * Parse a pairing URI (`luciola://pair` v1/v2/v3 or plain `http://host:port`).

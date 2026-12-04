@@ -88,57 +88,166 @@ pub fn is_virtual_interface_name(name: &str) -> bool {
 /// Check if interface name corresponds to a cross-network overlay VPN adapter
 /// (Tailscale, ZeroTier, EasyTier, WireGuard).
 ///
-/// These interfaces are excluded from physical LAN broadcast discovery, but
-/// their addresses can be collected separately via [`collect_overlay_addresses`]
-/// for direct cross-network dialing without touching a relay.
+/// Recognises:
+/// - `feth*` (macOS ZeroTier), `zt*` (Linux ZeroTier), `wg*` (WireGuard)
+/// - adapters containing `tailscale`, `zerotier`, `easytier`, `et_`, `wireguard`
+///
+/// Bare `tun*` / `utun*` names are NOT matched here alone because proxy TUNs
+/// and OS private tunnels share those names; see [`overlay_addresses_for`] and
+/// [`overlay_broadcasts_for`] which pair `tun*`/`utun*` with subnet/CGNAT checks.
 pub fn is_overlay_interface_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let overlay_patterns = ["tailscale", "zerotier", "easytier", "et_", "wireguard"];
     lower.starts_with("wg")
+        || lower.starts_with("feth")
+        || lower.starts_with("zt")
         || overlay_patterns
             .iter()
             .any(|&pattern| lower.contains(pattern))
 }
 
+fn is_tun_like_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("tun") || lower.starts_with("utun")
+}
+
 /// Collect direct-dialable IPv4/IPv6 addresses belonging to cross-network
-/// overlay VPNs (Tailscale, ZeroTier, EasyTier, WireGuard).
+/// overlay VPNs from a snapshot of interfaces.
 ///
-/// Recognises both named overlay adapters and macOS `utun*` interfaces carrying
-/// Tailscale CGNAT (`100.64.0.0/10`) or ULA (`fd7a:115c:a1e0::/48`) addresses.
-pub fn collect_overlay_addresses() -> Result<Vec<String>, NetError> {
-    let ifaces = NetworkInterface::show().map_err(|e| NetError::QueryFailed(e.to_string()))?;
+/// Recognises:
+/// - Named overlay adapters ([`is_overlay_interface_name`])
+/// - Interfaces carrying Tailscale CGNAT (`100.64.0.0/10`) or ULA (`fd7a:115c:a1e0::/48`)
+/// - `tun*` / `utun*` interfaces with a real IPv4 subnet mask (not `/31` or `/32`),
+///   such as ZeroTier on Android (`tun0`) and iOS (`utun*`)
+///
+/// Proxy fake-ip ranges (`198.18.0.0/15`), loopback, link-local, unspecified,
+/// and multicast addresses are always vetoed.
+pub fn overlay_addresses_for(interfaces: &[NetworkInterface]) -> Vec<String> {
     let mut out = Vec::new();
-    for iface in ifaces {
+    for iface in interfaces {
         let by_name = is_overlay_interface_name(&iface.name);
-        for addr in iface.addr {
-            let ip_str = match addr {
+        let tun_like = is_tun_like_name(&iface.name);
+        for addr in &iface.addr {
+            let (ip_str, has_real_subnet) = match addr {
                 Addr::V4(v4) => {
                     let ip = v4.ip;
-                    if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
+                    if ip.is_loopback()
+                        || ip.is_link_local()
+                        || ip.is_unspecified()
+                        || ip.is_multicast()
+                        || ip.is_broadcast()
+                    {
                         continue;
                     }
-                    ip.to_string()
+                    let real_subnet = v4
+                        .netmask
+                        .and_then(|mask| calculate_subnet_broadcast(ip, mask))
+                        .is_some();
+                    (ip.to_string(), real_subnet)
                 }
                 Addr::V6(v6) => {
                     let ip = v6.ip;
                     if ip.is_loopback()
                         || ip.is_unspecified()
+                        || ip.is_multicast()
                         || matches!(get_ipv6_scope(&ip.to_string()), Some(Ipv6Scope::LinkLocal))
                     {
                         continue;
                     }
-                    ip.to_string()
+                    (ip.to_string(), false)
                 }
             };
             if is_proxy_tun_address(&ip_str) {
                 continue;
             }
-            if (by_name || luciola_ip::is_overlay_address(&ip_str)) && !out.contains(&ip_str) {
+            let by_tun_subnet = tun_like && has_real_subnet;
+            let by_overlay_ip = luciola_ip::is_overlay_address(&ip_str);
+            if (by_name || by_overlay_ip || by_tun_subnet) && !out.contains(&ip_str) {
                 out.push(ip_str);
             }
         }
     }
-    Ok(out)
+    out
+}
+
+/// Collect subnet-directed IPv4 broadcast targets for broadcast-capable overlay
+/// VPN interfaces (such as ZeroTier) from an interface snapshot.
+///
+/// Point-to-point overlays (Tailscale CGNAT `utun*`, `/31`, `/32`) have no
+/// broadcast domain and are excluded here — use [`overlay_addresses_for`] to
+/// exchange and dial their unicast overlay addresses directly.
+pub fn overlay_broadcasts_for(interfaces: &[NetworkInterface]) -> Vec<String> {
+    let mut broadcasts = Vec::new();
+    for iface in interfaces {
+        let by_name = is_overlay_interface_name(&iface.name);
+        let tun_like = is_tun_like_name(&iface.name);
+        if !by_name && !tun_like {
+            continue;
+        }
+        let lower = iface.name.to_ascii_lowercase();
+        let is_utun = lower.starts_with("utun");
+
+        for addr in &iface.addr {
+            if let Addr::V4(v4) = addr {
+                let ip = v4.ip;
+                let ip_str = ip.to_string();
+                if ip.is_loopback()
+                    || ip.is_link_local()
+                    || ip.is_unspecified()
+                    || ip.is_multicast()
+                    || is_proxy_tun_address(&ip_str)
+                {
+                    continue;
+                }
+                // Tailscale on Darwin uses a point-to-point CGNAT utun with no
+                // LAN broadcast domain.
+                if is_utun && luciola_ip::is_overlay_address(&ip_str) {
+                    continue;
+                }
+                let bcast = v4
+                    .broadcast
+                    .filter(|b| !b.is_broadcast() && *b != ip)
+                    .or_else(|| {
+                        v4.netmask
+                            .and_then(|mask| calculate_subnet_broadcast(ip, mask))
+                    });
+                if let Some(b) = bcast {
+                    let b_str = b.to_string();
+                    if !b.is_loopback()
+                        && !b.is_unspecified()
+                        && !b.is_broadcast()
+                        && !b.is_multicast()
+                        && b != ip
+                        && !is_proxy_tun_address(&b_str)
+                        && !broadcasts.contains(&b_str)
+                    {
+                        broadcasts.push(b_str);
+                    }
+                }
+            }
+        }
+    }
+    broadcasts
+}
+
+/// Collect direct-dialable IPv4/IPv6 addresses belonging to cross-network
+/// overlay VPNs (Tailscale, ZeroTier, EasyTier, WireGuard).
+pub fn collect_overlay_addresses() -> Result<Vec<String>, NetError> {
+    let ifaces = NetworkInterface::show().map_err(|e| NetError::QueryFailed(e.to_string()))?;
+    Ok(overlay_addresses_for(&ifaces))
+}
+
+/// Collect subnet-directed broadcast addresses for active overlay VPN NICs
+/// (such as ZeroTier), suitable for injecting into `DiscoveryConfig::manual_peers`.
+pub fn overlay_broadcast_addresses() -> Result<Vec<String>, NetError> {
+    let ifaces = NetworkInterface::show().map_err(|e| NetError::QueryFailed(e.to_string()))?;
+    Ok(overlay_broadcasts_for(&ifaces))
+}
+
+/// Return `true` when at least one non-proxy overlay VPN interface is active on
+/// this host.
+pub fn has_active_overlay_interface() -> bool {
+    collect_overlay_addresses().is_ok_and(|addrs| !addrs.is_empty())
 }
 
 /// Check if interface name looks like a real physical network interface
@@ -948,5 +1057,38 @@ Windows IP 配置
         println!("Broadcasts: {:?}", broadcasts);
         println!("Candidates: {:?}", local_candidates);
         println!("Advertised: {:?}", advertised);
+    }
+
+    #[test]
+    fn overlay_addresses_and_broadcasts_cover_zerotier_tailscale_and_veto_proxy() {
+        let table = vec![
+            iface("feth2730", "172.26.115.93", "255.255.0.0"), // macOS ZeroTier
+            iface("ztabc12", "10.147.88.7", "255.255.0.0"),    // Linux ZeroTier
+            iface("tun0", "172.26.180.238", "255.255.0.0"),    // Android ZeroTier
+            iface("utun6", "10.233.138.9", "255.255.255.0"),   // iOS ZeroTier
+            iface("utun3", "100.96.1.2", "255.255.255.192"),   // Tailscale CGNAT P2P
+            iface("utun4", "198.18.0.3", "255.254.0.0"),       // Clash fake-ip TUN
+            iface("utun7", "17.0.0.9", "255.255.255.255"),     // Apple private relay /32
+            iface("en0", "192.168.1.24", "255.255.255.0"),     // Physical LAN
+            iface("lo0", "127.0.0.1", "255.0.0.0"),            // Loopback
+        ];
+
+        let addrs = overlay_addresses_for(&table);
+        assert_eq!(
+            addrs,
+            vec![
+                "172.26.115.93",
+                "10.147.88.7",
+                "172.26.180.238",
+                "10.233.138.9",
+                "100.96.1.2",
+            ]
+        );
+
+        let bcasts = overlay_broadcasts_for(&table);
+        assert_eq!(
+            bcasts,
+            vec!["172.26.255.255", "10.147.255.255", "10.233.138.255"]
+        );
     }
 }

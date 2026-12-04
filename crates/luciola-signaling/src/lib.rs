@@ -29,16 +29,28 @@ use tokio_tungstenite::tungstenite::Message;
 
 /// Prefix signed by clients for rendezvous authentication.
 pub const AUTH_PREFIX: &str = "LUCIOLA_WAN_AUTH";
+/// Prefix signed by an always-on host subscribing to `GET /mailbox`.
+pub const MAILBOX_AUTH_PREFIX: &str = "LUCIOLA_WAN_MAILBOX";
+/// Prefix signed by a roaming peer posting an encrypted wakeup to `POST /knock`.
+pub const KNOCK_AUTH_PREFIX: &str = "LUCIOLA_WAN_KNOCK";
 /// Duration of one rendezvous epoch window in seconds (10 minutes).
 pub const EPOCH_SECONDS: u64 = 600;
 /// Maximum allowed WebSocket frame payload in bytes (32 KiB).
 pub const MAX_MESSAGE_BYTES: usize = 32 * 1024;
+/// Maximum allowed encrypted knock payload in bytes (2 KiB).
+pub const MAX_KNOCK_BYTES: usize = 2048;
 /// Maximum room joins per minute per `(room, epoch)`.
 pub const MAX_JOINS_PER_MINUTE: u32 = 20;
+/// Maximum wakeup knocks per minute per target mailbox.
+pub const MAX_KNOCKS_PER_MINUTE: u32 = 30;
 /// Maximum inbound WebSocket frames per second per peer.
 pub const MAX_MESSAGES_PER_SECOND: u32 = 256;
 /// Maximum frames buffered before the second peer joins.
 pub const PENDING_MAX: usize = 32;
+/// Maximum knocks queued while a mailbox owner is temporarily disconnected.
+pub const MAILBOX_PENDING_MAX: usize = 16;
+/// Lifetime of a queued wakeup knock before it expires.
+pub const KNOCK_TTL: Duration = Duration::from_secs(60);
 /// Maximum concurrent rooms tracked in memory to bound abuse surface.
 pub const MAX_ROOMS: usize = 65_536;
 /// Room inactivity TTL (35 minutes > 3 * 10 min `epoch ± 1` window).
@@ -155,10 +167,22 @@ pub fn validate_query(
 
 /// Verify the Ed25519 signature over `LUCIOLA_WAN_AUTH:<room>:<epoch>:<nonce>:<peer>`.
 pub fn verify_params_signature(p: &ValidatedParams) -> bool {
-    let Some(pk_bytes) = decode_hex(&p.peer) else {
+    verify_ed25519_hex(
+        &p.peer,
+        &p.sig,
+        format!(
+            "{AUTH_PREFIX}:{}:{}:{}:{}",
+            p.room, p.epoch, p.nonce, p.peer
+        )
+        .as_bytes(),
+    )
+}
+
+fn verify_ed25519_hex(pk_hex: &str, sig_hex: &str, payload: &[u8]) -> bool {
+    let Some(pk_bytes) = decode_hex(pk_hex) else {
         return false;
     };
-    let Some(sig_bytes) = decode_hex(&p.sig) else {
+    let Some(sig_bytes) = decode_hex(sig_hex) else {
         return false;
     };
     let Ok(pk_arr): Result<[u8; 32], _> = pk_bytes.try_into() else {
@@ -171,11 +195,176 @@ pub fn verify_params_signature(p: &ValidatedParams) -> bool {
         return false;
     };
     let signature = Signature::from_bytes(&sig_arr);
-    let payload = format!(
-        "{AUTH_PREFIX}:{}:{}:{}:{}",
-        p.room, p.epoch, p.nonce, p.peer
-    );
-    vk.verify_strict(payload.as_bytes(), &signature).is_ok()
+    vk.verify_strict(payload, &signature).is_ok()
+}
+
+/// Validated query parameters for `GET /mailbox`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedMailboxParams {
+    /// 64-char lowercase hex Ed25519 public key of the mailbox owner.
+    pub owner: String,
+    /// 32-char lowercase hex nonce.
+    pub nonce: String,
+    /// Rendezvous epoch within `current_epoch ± 1`.
+    pub epoch: u64,
+    /// 128-char lowercase hex Ed25519 signature.
+    pub sig: String,
+}
+
+/// Parse and validate query parameters for `GET /mailbox`.
+pub fn validate_mailbox_query(
+    query: &str,
+    now_epoch: u64,
+) -> Result<ValidatedMailboxParams, (StatusCode, String)> {
+    let mut map: HashMap<&str, &str> = HashMap::new();
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            map.insert(k, v);
+        }
+    }
+    let bad = |msg: &str| Err((StatusCode::BAD_REQUEST, msg.to_string()));
+    let owner = match map.get("owner") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: owner, nonce, epoch, sig"),
+    };
+    let nonce = match map.get("nonce") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: owner, nonce, epoch, sig"),
+    };
+    let epoch_str = match map.get("epoch") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: owner, nonce, epoch, sig"),
+    };
+    let sig = match map.get("sig") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: owner, nonce, epoch, sig"),
+    };
+    if !is_lower_hex(owner, 64) {
+        return bad("owner must be 64 lowercase hex chars (32-byte Ed25519 key)");
+    }
+    if !is_lower_hex(nonce, 32) {
+        return bad("nonce must be 32 lowercase hex chars (16 random bytes)");
+    }
+    if !is_lower_hex(sig, 128) {
+        return bad("sig must be 128 lowercase hex chars (64-byte Ed25519 signature)");
+    }
+    let epoch: u64 = epoch_str.parse().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "epoch must be a decimal integer".to_string(),
+        )
+    })?;
+    if epoch.abs_diff(now_epoch) > 1 {
+        return bad("epoch outside the accepted window");
+    }
+    Ok(ValidatedMailboxParams {
+        owner: owner.to_string(),
+        nonce: nonce.to_string(),
+        epoch,
+        sig: sig.to_string(),
+    })
+}
+
+/// Verify Ed25519 signature over `LUCIOLA_WAN_MAILBOX:<owner>:<epoch>:<nonce>`.
+pub fn verify_mailbox_signature(p: &ValidatedMailboxParams) -> bool {
+    verify_ed25519_hex(
+        &p.owner,
+        &p.sig,
+        format!("{MAILBOX_AUTH_PREFIX}:{}:{}:{}", p.owner, p.epoch, p.nonce).as_bytes(),
+    )
+}
+
+/// Validated query parameters for `POST /knock`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedKnockParams {
+    /// 64-char lowercase hex Ed25519 public key of the target mailbox owner.
+    pub to: String,
+    /// 64-char lowercase hex Ed25519 public key of the caller.
+    pub from: String,
+    /// 32-char lowercase hex nonce.
+    pub nonce: String,
+    /// Rendezvous epoch within `current_epoch ± 1`.
+    pub epoch: u64,
+    /// 128-char lowercase hex Ed25519 signature signed by `from`.
+    pub sig: String,
+}
+
+/// Parse and validate query parameters for `POST /knock`.
+pub fn validate_knock_query(
+    query: &str,
+    now_epoch: u64,
+) -> Result<ValidatedKnockParams, (StatusCode, String)> {
+    let mut map: HashMap<&str, &str> = HashMap::new();
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            map.insert(k, v);
+        }
+    }
+    let bad = |msg: &str| Err((StatusCode::BAD_REQUEST, msg.to_string()));
+    let to = match map.get("to") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: to, from, nonce, epoch, sig"),
+    };
+    let from = match map.get("from") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: to, from, nonce, epoch, sig"),
+    };
+    let nonce = match map.get("nonce") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: to, from, nonce, epoch, sig"),
+    };
+    let epoch_str = match map.get("epoch") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: to, from, nonce, epoch, sig"),
+    };
+    let sig = match map.get("sig") {
+        Some(v) if !v.is_empty() => *v,
+        _ => return bad("missing required query parameters: to, from, nonce, epoch, sig"),
+    };
+    if !is_lower_hex(to, 64) {
+        return bad("to must be 64 lowercase hex chars (32-byte Ed25519 key)");
+    }
+    if !is_lower_hex(from, 64) {
+        return bad("from must be 64 lowercase hex chars (32-byte Ed25519 key)");
+    }
+    if to == from {
+        return bad("cannot knock self");
+    }
+    if !is_lower_hex(nonce, 32) {
+        return bad("nonce must be 32 lowercase hex chars (16 random bytes)");
+    }
+    if !is_lower_hex(sig, 128) {
+        return bad("sig must be 128 lowercase hex chars (64-byte Ed25519 signature)");
+    }
+    let epoch: u64 = epoch_str.parse().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "epoch must be a decimal integer".to_string(),
+        )
+    })?;
+    if epoch.abs_diff(now_epoch) > 1 {
+        return bad("epoch outside the accepted window");
+    }
+    Ok(ValidatedKnockParams {
+        to: to.to_string(),
+        from: from.to_string(),
+        nonce: nonce.to_string(),
+        epoch,
+        sig: sig.to_string(),
+    })
+}
+
+/// Verify Ed25519 signature over `LUCIOLA_WAN_KNOCK:<to>:<from>:<epoch>:<nonce>`.
+pub fn verify_knock_signature(p: &ValidatedKnockParams) -> bool {
+    verify_ed25519_hex(
+        &p.from,
+        &p.sig,
+        format!(
+            "{KNOCK_AUTH_PREFIX}:{}:{}:{}:{}",
+            p.to, p.from, p.epoch, p.nonce
+        )
+        .as_bytes(),
+    )
 }
 
 struct PeerHandle {
@@ -205,10 +394,44 @@ impl RoomState {
     }
 }
 
-/// Shared in-memory hub state for all active rendezvous rooms.
+struct QueuedKnock {
+    envelope: String,
+    expires_at: Instant,
+}
+
+struct MailboxState {
+    owner_session: Option<(u64, mpsc::Sender<Message>)>,
+    next_gen: u64,
+    pending_knocks: VecDeque<QueuedKnock>,
+    used_nonces: HashSet<(String, String)>,
+    join_minute: u64,
+    join_count: u32,
+    knock_minute: u64,
+    knock_count: u32,
+    last_activity: Instant,
+}
+
+impl MailboxState {
+    fn new(now: Instant) -> Self {
+        Self {
+            owner_session: None,
+            next_gen: 0,
+            pending_knocks: VecDeque::new(),
+            used_nonces: HashSet::new(),
+            join_minute: 0,
+            join_count: 0,
+            knock_minute: 0,
+            knock_count: 0,
+            last_activity: now,
+        }
+    }
+}
+
+/// Shared in-memory hub state for all active rendezvous rooms and wakeup mailboxes.
 #[derive(Default)]
 pub struct SignalingHub {
     rooms: Mutex<HashMap<(String, u64), RoomState>>,
+    mailboxes: Mutex<HashMap<String, MailboxState>>,
 }
 
 impl SignalingHub {
@@ -217,13 +440,156 @@ impl SignalingHub {
         Arc::new(Self::default())
     }
 
-    /// Remove rooms whose inactivity exceeds [`ROOM_TTL`].
+    /// Remove rooms and idle mailboxes whose inactivity exceeds [`ROOM_TTL`].
     pub fn sweep_expired(&self) {
         let now = Instant::now();
         if let Ok(mut rooms) = self.rooms.lock() {
             rooms.retain(|_, room| {
                 !room.peers.is_empty() || now.duration_since(room.last_activity) < ROOM_TTL
             });
+        }
+        if let Ok(mut mailboxes) = self.mailboxes.lock() {
+            mailboxes.retain(|_, mb| {
+                mb.pending_knocks.retain(|k| k.expires_at > now);
+                mb.owner_session.is_some() || now.duration_since(mb.last_activity) < ROOM_TTL
+            });
+        }
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn admit_mailbox_owner(
+        &self,
+        params: &ValidatedMailboxParams,
+    ) -> Result<(u64, mpsc::Receiver<Message>, Vec<Message>), (StatusCode, &'static str)> {
+        let now = Instant::now();
+        let minute = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            / 60;
+        let mut mailboxes = self
+            .mailboxes
+            .lock()
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Hub lock poisoned"))?;
+        if !mailboxes.contains_key(&params.owner) && mailboxes.len() >= MAX_ROOMS {
+            mailboxes.retain(|_, mb| {
+                mb.owner_session.is_some() || now.duration_since(mb.last_activity) < ROOM_TTL
+            });
+            if mailboxes.len() >= MAX_ROOMS {
+                return Err((StatusCode::SERVICE_UNAVAILABLE, "Mailbox capacity reached"));
+            }
+        }
+        let mb = mailboxes
+            .entry(params.owner.clone())
+            .or_insert_with(|| MailboxState::new(now));
+        mb.last_activity = now;
+        if mb.join_minute == minute {
+            if mb.join_count >= MAX_JOINS_PER_MINUTE {
+                return Err((StatusCode::TOO_MANY_REQUESTS, "Rate limited"));
+            }
+            mb.join_count += 1;
+        } else {
+            mb.join_minute = minute;
+            mb.join_count = 1;
+        }
+        if !mb
+            .used_nonces
+            .insert(("mb".to_string(), params.nonce.clone()))
+        {
+            return Err((StatusCode::UNAUTHORIZED, "Unauthorized: nonce already used"));
+        }
+
+        // Replace any previous standby socket cleanly (dropping its tx closes it).
+        mb.next_gen = mb.next_gen.wrapping_add(1);
+        let gen = mb.next_gen;
+        let (tx, rx) = mpsc::channel::<Message>(64);
+        mb.owner_session = Some((gen, tx));
+
+        let mut initial = Vec::new();
+        while let Some(queued) = mb.pending_knocks.pop_front() {
+            if queued.expires_at > now {
+                initial.push(Message::Text(queued.envelope.into()));
+            }
+        }
+        Ok((gen, rx, initial))
+    }
+
+    fn deliver_knock(
+        &self,
+        params: &ValidatedKnockParams,
+        payload: &str,
+    ) -> Result<bool, (StatusCode, &'static str)> {
+        if payload.is_empty() || payload.len() > MAX_KNOCK_BYTES {
+            return Err((StatusCode::BAD_REQUEST, "Invalid knock payload size"));
+        }
+        let now = Instant::now();
+        let minute = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            / 60;
+        let mut mailboxes = self
+            .mailboxes
+            .lock()
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Hub lock poisoned"))?;
+        if !mailboxes.contains_key(&params.to) && mailboxes.len() >= MAX_ROOMS {
+            return Err((StatusCode::SERVICE_UNAVAILABLE, "Mailbox capacity reached"));
+        }
+        let mb = mailboxes
+            .entry(params.to.clone())
+            .or_insert_with(|| MailboxState::new(now));
+        mb.last_activity = now;
+        if mb.knock_minute == minute {
+            if mb.knock_count >= MAX_KNOCKS_PER_MINUTE {
+                return Err((StatusCode::TOO_MANY_REQUESTS, "Rate limited"));
+            }
+            mb.knock_count += 1;
+        } else {
+            mb.knock_minute = minute;
+            mb.knock_count = 1;
+        }
+        if !mb
+            .used_nonces
+            .insert((params.from.clone(), params.nonce.clone()))
+        {
+            return Err((StatusCode::UNAUTHORIZED, "Unauthorized: nonce already used"));
+        }
+
+        let envelope = serde_json::json!({
+            "type": "knock",
+            "from": params.from,
+            "epoch": params.epoch,
+            "nonce": params.nonce,
+            "payload": payload,
+        })
+        .to_string();
+
+        if let Some((_, tx)) = &mb.owner_session {
+            if tx.try_send(Message::Text(envelope.clone().into())).is_ok() {
+                return Ok(true);
+            }
+        }
+
+        // Owner is offline or channel full: queue briefly with bounded size.
+        mb.pending_knocks.retain(|k| k.expires_at > now);
+        while mb.pending_knocks.len() >= MAILBOX_PENDING_MAX {
+            mb.pending_knocks.pop_front();
+        }
+        mb.pending_knocks.push_back(QueuedKnock {
+            envelope,
+            expires_at: now + KNOCK_TTL,
+        });
+        Ok(false)
+    }
+
+    fn remove_mailbox_owner(&self, owner: &str, gen: u64) {
+        if let Ok(mut mailboxes) = self.mailboxes.lock() {
+            if let Some(mb) = mailboxes.get_mut(owner) {
+                if mb.owner_session.as_ref().is_some_and(|(g, _)| *g == gen) {
+                    mb.owner_session = None;
+                    mb.last_activity = Instant::now();
+                }
+            }
         }
     }
 
@@ -448,6 +814,7 @@ async fn handle_connection(mut stream: TcpStream, hub: Arc<SignalingHub>) {
             "service": "luciola-signaling",
             "epoch": epoch,
             "epoch_seconds": EPOCH_SECONDS,
+            "mailbox": true,
             "version": env!("CARGO_PKG_VERSION"),
         })
         .to_string();
@@ -457,6 +824,16 @@ async fn handle_connection(mut stream: TcpStream, hub: Arc<SignalingHub>) {
         );
         let _ = stream.write_all(resp.as_bytes()).await;
         let _ = stream.shutdown().await;
+        return;
+    }
+
+    if path == "/knock" {
+        handle_knock_http(stream, hub).await;
+        return;
+    }
+
+    if path == "/mailbox" {
+        handle_mailbox_ws(stream, hub).await;
         return;
     }
 
@@ -605,6 +982,311 @@ async fn handle_connection(mut stream: TcpStream, hub: Arc<SignalingHub>) {
 
     writer_task.abort();
     hub.remove_peer(&room_key, &params.peer);
+}
+
+async fn write_http_response(
+    stream: &mut TcpStream,
+    status: StatusCode,
+    content_type: &str,
+    epoch: Option<u64>,
+    body: &str,
+) {
+    let reason = status.canonical_reason().unwrap_or("Error");
+    let epoch_hdr = epoch
+        .map(|e| format!("x-luciola-epoch: {e}\r\n"))
+        .unwrap_or_default();
+    let resp = format!(
+        "HTTP/1.1 {} {reason}\r\nContent-Type: {content_type}\r\nCache-Control: no-store\r\n{epoch_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        status.as_u16(),
+        body.len()
+    );
+    let _ = stream.write_all(resp.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+async fn handle_knock_http(mut stream: TcpStream, hub: Arc<SignalingHub>) {
+    // Read HTTP headers + body (bounded to headers + MAX_KNOCK_BYTES).
+    let mut raw = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 2048];
+    let header_end = loop {
+        match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut tmp)).await {
+            Ok(Ok(0)) | Err(_) | Ok(Err(_)) => return,
+            Ok(Ok(n)) => {
+                raw.extend_from_slice(&tmp[..n]);
+                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+                if raw.len() > 8192 {
+                    write_http_response(
+                        &mut stream,
+                        StatusCode::BAD_REQUEST,
+                        "text/plain",
+                        None,
+                        "Headers too large",
+                    )
+                    .await;
+                    return;
+                }
+            }
+        }
+    };
+
+    let (target, content_len) = {
+        let head_str = String::from_utf8_lossy(&raw[..header_end]);
+        let mut lines = head_str.lines();
+        let req_line = lines.next().unwrap_or("");
+        let mut parts = req_line.split_whitespace();
+        let method = parts.next().unwrap_or("");
+        let target = parts.next().unwrap_or("").to_string();
+        if method != "POST" {
+            write_http_response(
+                &mut stream,
+                StatusCode::METHOD_NOT_ALLOWED,
+                "text/plain",
+                None,
+                "Method Not Allowed",
+            )
+            .await;
+            return;
+        }
+
+        let mut content_len: usize = 0;
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("content-length") {
+                    content_len = v.trim().parse().unwrap_or(0);
+                }
+            }
+        }
+        (target, content_len)
+    };
+    if content_len == 0 || content_len > MAX_KNOCK_BYTES {
+        write_http_response(
+            &mut stream,
+            StatusCode::BAD_REQUEST,
+            "text/plain",
+            None,
+            "Invalid knock payload size",
+        )
+        .await;
+        return;
+    }
+
+    while raw.len() < header_end + content_len {
+        match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut tmp)).await {
+            Ok(Ok(0)) | Err(_) | Ok(Err(_)) => return,
+            Ok(Ok(n)) => {
+                raw.extend_from_slice(&tmp[..n]);
+                if raw.len() > header_end + MAX_KNOCK_BYTES {
+                    write_http_response(
+                        &mut stream,
+                        StatusCode::BAD_REQUEST,
+                        "text/plain",
+                        None,
+                        "Invalid knock payload size",
+                    )
+                    .await;
+                    return;
+                }
+            }
+        }
+    }
+
+    let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let now_epoch = current_epoch();
+    let params = match validate_knock_query(query, now_epoch) {
+        Ok(p) => p,
+        Err((status, msg)) => {
+            write_http_response(&mut stream, status, "text/plain", Some(now_epoch), &msg).await;
+            return;
+        }
+    };
+    if !verify_knock_signature(&params) {
+        write_http_response(
+            &mut stream,
+            StatusCode::UNAUTHORIZED,
+            "text/plain",
+            Some(now_epoch),
+            "Unauthorized: invalid Ed25519 signature",
+        )
+        .await;
+        return;
+    }
+
+    let body_bytes = &raw[header_end..header_end + content_len];
+    let Ok(body_str) = std::str::from_utf8(body_bytes) else {
+        write_http_response(
+            &mut stream,
+            StatusCode::BAD_REQUEST,
+            "text/plain",
+            Some(now_epoch),
+            "Knock body must be UTF-8",
+        )
+        .await;
+        return;
+    };
+
+    match hub.deliver_knock(&params, body_str) {
+        Ok(true) => {
+            let json = serde_json::json!({
+                "delivered": true,
+                "queued": false,
+                "epoch": now_epoch,
+            })
+            .to_string();
+            write_http_response(
+                &mut stream,
+                StatusCode::OK,
+                "application/json",
+                Some(now_epoch),
+                &json,
+            )
+            .await;
+        }
+        Ok(false) => {
+            let json = serde_json::json!({
+                "delivered": false,
+                "queued": true,
+                "epoch": now_epoch,
+            })
+            .to_string();
+            write_http_response(
+                &mut stream,
+                StatusCode::ACCEPTED,
+                "application/json",
+                Some(now_epoch),
+                &json,
+            )
+            .await;
+        }
+        Err((status, msg)) => {
+            write_http_response(&mut stream, status, "text/plain", Some(now_epoch), msg).await;
+        }
+    }
+}
+
+async fn handle_mailbox_ws(stream: TcpStream, hub: Arc<SignalingHub>) {
+    #[allow(clippy::type_complexity)]
+    let admitted_slot: Arc<
+        Mutex<
+            Option<(
+                ValidatedMailboxParams,
+                u64,
+                mpsc::Receiver<Message>,
+                Vec<Message>,
+            )>,
+        >,
+    > = Arc::new(Mutex::new(None));
+    let slot_cb = Arc::clone(&admitted_slot);
+    let hub_cb = Arc::clone(&hub);
+
+    #[allow(clippy::result_large_err)]
+    let callback = move |req: &Request, mut resp: Response| -> Result<Response, ErrorResponse> {
+        let query = req.uri().query().unwrap_or("");
+        let now_epoch = current_epoch();
+        let params = match validate_mailbox_query(query, now_epoch) {
+            Ok(p) => p,
+            Err((status, msg)) => {
+                let mut err_resp = ErrorResponse::new(Some(msg));
+                *err_resp.status_mut() = status;
+                return Err(err_resp);
+            }
+        };
+        if !verify_mailbox_signature(&params) {
+            let mut err_resp =
+                ErrorResponse::new(Some("Unauthorized: invalid Ed25519 signature".to_string()));
+            *err_resp.status_mut() = StatusCode::UNAUTHORIZED;
+            return Err(err_resp);
+        }
+        let (gen, rx, initial) = match hub_cb.admit_mailbox_owner(&params) {
+            Ok(v) => v,
+            Err((status, reason)) => {
+                let mut err_resp = ErrorResponse::new(Some(reason.to_string()));
+                *err_resp.status_mut() = status;
+                return Err(err_resp);
+            }
+        };
+        if let Ok(mut guard) = slot_cb.lock() {
+            *guard = Some((params, gen, rx, initial));
+        }
+        if let Ok(val) = now_epoch.to_string().parse() {
+            resp.headers_mut().insert("x-luciola-epoch", val);
+        }
+        Ok(resp)
+    };
+
+    let ws_config = WebSocketConfig::default()
+        .max_message_size(Some(MAX_MESSAGE_BYTES))
+        .max_frame_size(Some(MAX_MESSAGE_BYTES));
+
+    let ws_stream =
+        match tokio_tungstenite::accept_hdr_async_with_config(stream, callback, Some(ws_config))
+            .await
+        {
+            Ok(ws) => ws,
+            Err(_) => {
+                if let Some((params, gen, _, _)) =
+                    admitted_slot.lock().ok().and_then(|mut g| g.take())
+                {
+                    hub.remove_mailbox_owner(&params.owner, gen);
+                }
+                return;
+            }
+        };
+
+    let Some((params, gen, mut outbound_rx, initial_frames)) =
+        admitted_slot.lock().ok().and_then(|mut g| g.take())
+    else {
+        return;
+    };
+
+    let (mut ws_sink, mut ws_recv) = ws_stream.split();
+    for frame in initial_frames {
+        if ws_sink.send(frame).await.is_err() {
+            hub.remove_mailbox_owner(&params.owner, gen);
+            return;
+        }
+    }
+
+    let (pong_tx, mut pong_rx) = mpsc::channel::<Message>(8);
+    let writer_task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                msg = outbound_rx.recv() => {
+                    let Some(m) = msg else { break; };
+                    if ws_sink.send(m).await.is_err() {
+                        break;
+                    }
+                }
+                pong = pong_rx.recv() => {
+                    if let Some(m) = pong {
+                        if ws_sink.send(m).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        let _ = ws_sink.close().await;
+    });
+
+    while let Some(next) = ws_recv.next().await {
+        let Ok(msg) = next else {
+            break;
+        };
+        match msg {
+            Message::Text(txt) if txt.contains("\"ping\"") => {
+                let pong =
+                    serde_json::json!({ "type": "pong", "epoch": current_epoch() }).to_string();
+                let _ = pong_tx.try_send(Message::Text(pong.into()));
+            }
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+
+    writer_task.abort();
+    hub.remove_mailbox_owner(&params.owner, gen);
 }
 
 #[cfg(test)]
@@ -761,5 +1443,265 @@ mod tests {
         drop(ws_a);
         drop(ws_b);
         server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn standby_mailbox_wakes_home_host_for_automatic_wan_connection_and_drops_untrusted() {
+        let server = start_server("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let endpoint = format!("ws://{}/ws", server.local_addr());
+
+        let home = generate_identity();
+        let phone = generate_identity();
+        let stranger = generate_identity();
+
+        let home_seed: [u8; 32] = home.seed.clone().try_into().unwrap();
+        let home_pk: [u8; 32] = home.public_key.clone().try_into().unwrap();
+        let phone_seed: [u8; 32] = phone.seed.clone().try_into().unwrap();
+        let phone_pk: [u8; 32] = phone.public_key.clone().try_into().unwrap();
+        let stranger_seed: [u8; 32] = stranger.seed.clone().try_into().unwrap();
+        let stranger_pk: [u8; 32] = stranger.public_key.clone().try_into().unwrap();
+
+        // Home host subscribes to /mailbox trusting ONLY `phone_pk` (R8).
+        let (mailbox, mut knocks) = luciola::wan::mailbox::MailboxHandle::spawn(
+            luciola::wan::mailbox::MailboxConfig {
+                signaling_endpoint: endpoint.clone(),
+                identity_seed: Zeroizing::new(home_seed),
+                my_public_key: home_pk,
+                proxy: Some(String::new()),
+            },
+            move |candidate_pk| candidate_pk == &phone_pk,
+        );
+
+        // Give the standby WebSocket a brief moment to complete handshake.
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        let epoch = current_epoch();
+        // 1. Untrusted stranger knocks: server forwards blindly, home drops before decryption (R8).
+        let stranger_room = "cc".repeat(16);
+        let stranger_outcome = luciola::wan::mailbox::send_knock(
+            &endpoint,
+            &stranger_seed,
+            &stranger_pk,
+            &home_pk,
+            &stranger_room,
+            epoch,
+            Duration::from_secs(5),
+            Some(""),
+        )
+        .await
+        .unwrap();
+        assert!(stranger_outcome.delivered);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(120), knocks.recv())
+                .await
+                .is_err(),
+            "untrusted stranger knock must never pass the local R8 trust gate"
+        );
+
+        // 2. Trusted phone leaves LAN and knocks home with the derived room.
+        let psk = luciola::wan::link::derive_wan_link_psk(&phone_seed, &home_pk).unwrap();
+        let room = derive_rendezvous_room_id_flexible(&phone_pk, &home_pk, Some(&psk), Some(epoch));
+        let outcome = luciola::wan::mailbox::send_knock(
+            &endpoint,
+            &phone_seed,
+            &phone_pk,
+            &home_pk,
+            &room,
+            epoch,
+            Duration::from_secs(5),
+            Some(""),
+        )
+        .await
+        .unwrap();
+        assert!(outcome.delivered);
+
+        let incoming = tokio::time::timeout(Duration::from_secs(3), knocks.recv())
+            .await
+            .expect("home must receive trusted knock")
+            .expect("mailbox open");
+        assert_eq!(incoming.from_public_key, phone_pk);
+        assert_eq!(incoming.room, room);
+        assert_eq!(incoming.epoch, epoch);
+
+        // 3. Both sides now automatically meet in the knocked room over WAN!
+        let relay = RelayConfig {
+            allow_relay: true,
+            allow_wan_signaling: true,
+            relay_endpoints: Vec::new(),
+            connection_timeout_ms: 5_000,
+        };
+        let home_psk = luciola::wan::link::derive_wan_link_psk(&home_seed, &phone_pk).unwrap();
+        let (mut home_stream, mut phone_stream) = tokio::try_join!(
+            connect_wan(WanConfig {
+                signaling_endpoint: endpoint.clone(),
+                room: incoming.room,
+                epoch: incoming.epoch,
+                psk: Zeroizing::new(home_psk.to_vec()),
+                identity_seed: home_seed,
+                my_public_key: home_pk,
+                peer_public_key: phone_pk,
+                relay: relay.clone(),
+                enable_hole_punching: false,
+                punch_timeout: Duration::from_secs(5),
+                proxy: Some(String::new()),
+                ..WanConfig::default()
+            }),
+            connect_wan(WanConfig {
+                signaling_endpoint: endpoint.clone(),
+                room,
+                epoch,
+                psk: Zeroizing::new(psk.to_vec()),
+                identity_seed: phone_seed,
+                my_public_key: phone_pk,
+                peer_public_key: home_pk,
+                relay,
+                enable_hole_punching: false,
+                punch_timeout: Duration::from_secs(5),
+                proxy: Some(String::new()),
+                ..WanConfig::default()
+            }),
+        )
+        .unwrap();
+
+        phone_stream.send(b"hello-from-cellular").await.unwrap();
+        let mut buf = Vec::new();
+        home_stream.recv(&mut buf).await.unwrap();
+        assert_eq!(buf, b"hello-from-cellular");
+
+        mailbox.shutdown().await;
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn luciola_node_automatically_wakes_home_over_wan_and_upgrades_back_to_lan() {
+        use luciola::node::{
+            LuciolaNode, NodeConfig, NodeEvent, NodeRoute, NodeTransportPolicy, NodeWanPolicy,
+        };
+        use luciola::trust::TrustLevel;
+
+        let server = start_server("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let endpoint = format!("ws://{}/ws", server.local_addr());
+
+        let base =
+            std::env::temp_dir().join(format!("luciola-node-wan-e2e-{}", std::process::id()));
+        let dir_home = base.join("home");
+        let dir_phone = base.join("phone");
+        let dir_stranger = base.join("stranger");
+        let _ = std::fs::remove_dir_all(&base);
+
+        let policy = || NodeTransportPolicy {
+            enable_lan: true,
+            enable_overlay: true,
+            wan: NodeWanPolicy {
+                enabled: true,
+                signaling_endpoint: endpoint.clone(),
+                allow_relay: true,
+                enable_hole_punching: false,
+                proxy: Some(String::new()),
+            },
+        };
+
+        let (home, mut home_rx) = LuciolaNode::start(NodeConfig {
+            product: "TestRelay".into(),
+            device_name: "HomeMac".into(),
+            data_dir: dir_home.clone(),
+            discovery_port: 0,
+            tcp_port: 0,
+            transport: policy(),
+        })
+        .await
+        .unwrap();
+
+        let (phone, mut phone_rx) = LuciolaNode::start(NodeConfig {
+            product: "TestRelay".into(),
+            device_name: "RoamingPhone".into(),
+            data_dir: dir_phone.clone(),
+            discovery_port: 0,
+            tcp_port: 0,
+            transport: policy(),
+        })
+        .await
+        .unwrap();
+
+        let (stranger, _) = LuciolaNode::start(NodeConfig {
+            product: "TestRelay".into(),
+            device_name: "Stranger".into(),
+            data_dir: dir_stranger.clone(),
+            discovery_port: 0,
+            tcp_port: 0,
+            transport: policy(),
+        })
+        .await
+        .unwrap();
+
+        let fp_home = home.fingerprint().to_string();
+        let fp_phone = phone.fingerprint().to_string();
+
+        // Home and phone mutually approve Full trust locally (R8); neither trusts stranger.
+        home.set_trust(
+            "RoamingPhone",
+            &phone.identity().public_key,
+            TrustLevel::Full,
+        )
+        .await
+        .unwrap();
+        phone
+            .set_trust("HomeMac", &home.identity().public_key, TrustLevel::Full)
+            .await
+            .unwrap();
+        // Give home's standby /mailbox a moment to finish its WS handshake.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        // 1. Stranger is NOT trusted by home (and doesn't even have local trust for home).
+        assert!(stranger.send(&fp_home, b"intruder").await.is_err());
+
+        // 2. Phone has NO LAN or Overlay addresses for home, and simply calls send().
+        //    LuciolaNode automatically knocks home's /mailbox -> home auto-joins WAN -> delivers!
+        let route = phone
+            .send(&fp_home, b"off-lan-seamless-message")
+            .await
+            .expect("roaming phone must auto-connect over WAN");
+        assert_eq!(route, NodeRoute::WanRelay);
+
+        let received = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(ev) = home_rx.recv().await {
+                if let NodeEvent::Message {
+                    fingerprint,
+                    route,
+                    payload,
+                } = ev
+                {
+                    return (fingerprint, route, payload);
+                }
+            }
+            panic!("home event stream closed");
+        })
+        .await
+        .expect("home must receive automatic WAN message");
+        assert_eq!(received.0, fp_phone);
+        assert_eq!(received.1, NodeRoute::WanRelay);
+        assert_eq!(received.2, b"off-lan-seamless-message");
+
+        // 3. Home replies over the established WAN session.
+        home.send(&fp_phone, b"home-reply-over-wan")
+            .await
+            .expect("home reply over WAN");
+        let reply = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(ev) = phone_rx.recv().await {
+                if let NodeEvent::Message { payload, .. } = ev {
+                    return payload;
+                }
+            }
+            panic!("phone event stream closed");
+        })
+        .await
+        .expect("phone must receive WAN reply");
+        assert_eq!(reply, b"home-reply-over-wan");
+
+        home.shutdown().await;
+        phone.shutdown().await;
+        stranger.shutdown().await;
+        server.shutdown().await;
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

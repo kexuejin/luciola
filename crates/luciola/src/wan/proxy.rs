@@ -129,8 +129,8 @@ pub(super) fn uri_authority(uri: &Uri) -> Result<(String, u16), WanError> {
         .host()
         .ok_or_else(|| invalid("signalling endpoint has no host"))?;
     let default_port = match uri.scheme_str() {
-        Some("wss") => 443,
-        Some("ws") => 80,
+        Some("wss" | "https") => 443,
+        Some("ws" | "http") => 80,
         _ => return Err(invalid("signalling endpoint must use ws:// or wss://")),
     };
     Ok((
@@ -232,7 +232,7 @@ where
     }
     // Scheme-specific variables win over the catch-all; uppercase wins over
     // lowercase so the precedence is deterministic across platforms.
-    let keys: &[&str] = if uri.scheme_str() == Some("wss") {
+    let keys: &[&str] = if matches!(uri.scheme_str(), Some("wss" | "https")) {
         &["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
     } else {
         &["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]

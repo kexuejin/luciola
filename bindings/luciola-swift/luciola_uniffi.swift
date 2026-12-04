@@ -1057,6 +1057,338 @@ public func FfiConverterTypeDiscoverySession_lower(_ value: DiscoverySession) ->
 
 
 /**
+ * Unified, zero-boilerplate Luciola peer connectivity node.
+ */
+public protocol LuciolaNodeProtocol: AnyObject, Sendable {
+    
+    /**
+     * Record known LAN/Overlay addresses for a peer explicitly (e.g. from a
+     * scanned QR code or static peer config).
+     */
+    func addPeerAddresses(fingerprint: String, lanAddrs: [String], overlayAddrs: [String], tcpPort: UInt16) 
+    
+    /**
+     * Establish a session with a locally Full-trusted peer across
+     * **LAN → Overlay VPN → WAN (Mailbox Knock + STUN / Relay)**.
+     */
+    func connectPeer(fingerprint: String) throws  -> NodeRouteKind
+    
+    /**
+     * Local canonical `sha256:<hex>` fingerprint.
+     */
+    func fingerprint()  -> String
+    
+    /**
+     * Notify the node that OS connectivity changed (Wi-Fi ↔ cellular, VPN
+     * toggled, or device wake). Immediately refreshes discovery, wakes the
+     * standby mailbox, and reconnects disconnected Full-trust peers.
+     */
+    func notifyNetworkChanged() 
+    
+    /**
+     * Snapshot of all locally trusted peers and their current route state.
+     */
+    func peers()  -> [NodePeerSnapshotDto]
+    
+    /**
+     * Local 32-byte Ed25519 public key.
+     */
+    func publicKey()  -> Data
+    
+    /**
+     * Revoke local trust for `fingerprint` and drop any live session immediately.
+     */
+    func revokeTrust(fingerprint: String) throws  -> Bool
+    
+    /**
+     * Send an application payload to a Full-trust peer, automatically
+     * connecting over LAN, Overlay, or WAN if disconnected.
+     */
+    func send(fingerprint: String, payload: Data) throws  -> NodeRouteKind
+    
+    /**
+     * Grant or update local trust for a peer (R8: local user approval only).
+     * Returns the canonical `sha256:<hex>` fingerprint.
+     */
+    func setTrust(name: String, publicKey: Data, level: TrustLevel) throws  -> String
+    
+    /**
+     * Gracefully shut down discovery, standby mailbox, and active peer sessions.
+     */
+    func shutdown() 
+    
+    /**
+     * Bound dual-stack TCP port.
+     */
+    func tcpPort()  -> UInt16
+    
+    /**
+     * Update transport policy at runtime without restarting the node.
+     */
+    func updateTransportPolicy(policy: NodeTransportPolicyDto) throws 
+    
+}
+/**
+ * Unified, zero-boilerplate Luciola peer connectivity node.
+ */
+open class LuciolaNode: LuciolaNodeProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_luciola_uniffi_fn_clone_luciolanode(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_luciola_uniffi_fn_free_luciolanode(pointer, $0) }
+    }
+
+    
+    /**
+     * Start a unified [`LuciolaNode`] with automatic LAN, Overlay, and WAN
+     * connectivity.
+     */
+public static func start(config: NodeConfigDto, listener: NodeEventListener)throws  -> LuciolaNode  {
+    return try  FfiConverterTypeLuciolaNode_lift(try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_constructor_luciolanode_start(
+        FfiConverterTypeNodeConfigDto_lower(config),
+        FfiConverterCallbackInterfaceNodeEventListener_lower(listener),$0
+    )
+})
+}
+    
+
+    
+    /**
+     * Record known LAN/Overlay addresses for a peer explicitly (e.g. from a
+     * scanned QR code or static peer config).
+     */
+open func addPeerAddresses(fingerprint: String, lanAddrs: [String], overlayAddrs: [String], tcpPort: UInt16)  {try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_luciolanode_add_peer_addresses(self.uniffiClonePointer(),
+        FfiConverterString.lower(fingerprint),
+        FfiConverterSequenceString.lower(lanAddrs),
+        FfiConverterSequenceString.lower(overlayAddrs),
+        FfiConverterUInt16.lower(tcpPort),$0
+    )
+}
+}
+    
+    /**
+     * Establish a session with a locally Full-trusted peer across
+     * **LAN → Overlay VPN → WAN (Mailbox Knock + STUN / Relay)**.
+     */
+open func connectPeer(fingerprint: String)throws  -> NodeRouteKind  {
+    return try  FfiConverterTypeNodeRouteKind_lift(try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_luciolanode_connect_peer(self.uniffiClonePointer(),
+        FfiConverterString.lower(fingerprint),$0
+    )
+})
+}
+    
+    /**
+     * Local canonical `sha256:<hex>` fingerprint.
+     */
+open func fingerprint() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_luciolanode_fingerprint(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Notify the node that OS connectivity changed (Wi-Fi ↔ cellular, VPN
+     * toggled, or device wake). Immediately refreshes discovery, wakes the
+     * standby mailbox, and reconnects disconnected Full-trust peers.
+     */
+open func notifyNetworkChanged()  {try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_luciolanode_notify_network_changed(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Snapshot of all locally trusted peers and their current route state.
+     */
+open func peers() -> [NodePeerSnapshotDto]  {
+    return try!  FfiConverterSequenceTypeNodePeerSnapshotDto.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_luciolanode_peers(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Local 32-byte Ed25519 public key.
+     */
+open func publicKey() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_luciolanode_public_key(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Revoke local trust for `fingerprint` and drop any live session immediately.
+     */
+open func revokeTrust(fingerprint: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_luciolanode_revoke_trust(self.uniffiClonePointer(),
+        FfiConverterString.lower(fingerprint),$0
+    )
+})
+}
+    
+    /**
+     * Send an application payload to a Full-trust peer, automatically
+     * connecting over LAN, Overlay, or WAN if disconnected.
+     */
+open func send(fingerprint: String, payload: Data)throws  -> NodeRouteKind  {
+    return try  FfiConverterTypeNodeRouteKind_lift(try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_luciolanode_send(self.uniffiClonePointer(),
+        FfiConverterString.lower(fingerprint),
+        FfiConverterData.lower(payload),$0
+    )
+})
+}
+    
+    /**
+     * Grant or update local trust for a peer (R8: local user approval only).
+     * Returns the canonical `sha256:<hex>` fingerprint.
+     */
+open func setTrust(name: String, publicKey: Data, level: TrustLevel)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_luciolanode_set_trust(self.uniffiClonePointer(),
+        FfiConverterString.lower(name),
+        FfiConverterData.lower(publicKey),
+        FfiConverterTypeTrustLevel_lower(level),$0
+    )
+})
+}
+    
+    /**
+     * Gracefully shut down discovery, standby mailbox, and active peer sessions.
+     */
+open func shutdown()  {try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_luciolanode_shutdown(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Bound dual-stack TCP port.
+     */
+open func tcpPort() -> UInt16  {
+    return try!  FfiConverterUInt16.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_method_luciolanode_tcp_port(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Update transport policy at runtime without restarting the node.
+     */
+open func updateTransportPolicy(policy: NodeTransportPolicyDto)throws   {try rustCallWithError(FfiConverterTypeNodeFfiError_lift) {
+    uniffi_luciola_uniffi_fn_method_luciolanode_update_transport_policy(self.uniffiClonePointer(),
+        FfiConverterTypeNodeTransportPolicyDto_lower(policy),$0
+    )
+}
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLuciolaNode: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = LuciolaNode
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> LuciolaNode {
+        return LuciolaNode(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: LuciolaNode) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LuciolaNode {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: LuciolaNode, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLuciolaNode_lift(_ pointer: UnsafeMutableRawPointer) throws -> LuciolaNode {
+    return try FfiConverterTypeLuciolaNode.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLuciolaNode_lower(_ value: LuciolaNode) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeLuciolaNode.lower(value)
+}
+
+
+
+
+
+
+/**
  * Bounded sliding-window FIFO replay guard for stateless control and pairing frames.
  */
 public protocol ReplayGuardProtocol: AnyObject, Sendable {
@@ -4586,6 +4918,542 @@ public func FfiConverterTypeManualPeer_lower(_ value: ManualPeer) -> RustBuffer 
 
 
 /**
+ * Startup configuration for [`LuciolaNode::start`].
+ */
+public struct NodeConfigDto {
+    /**
+     * Application product label for isolating beacons on shared UDP ports.
+     */
+    public var product: String
+    /**
+     * Human-readable name advertised to peers.
+     */
+    public var deviceName: String
+    /**
+     * Directory where `identity.seed`, `trust_store.json`, and `peer_addrs.json` live.
+     */
+    public var dataDir: String
+    /**
+     * UDP discovery port (`0` = ephemeral, useful in tests).
+     */
+    public var discoveryPort: UInt16
+    /**
+     * TCP listener port (`0` = ephemeral).
+     */
+    public var tcpPort: UInt16
+    /**
+     * Transport policy (use [`default_seamless_transport_policy`] for LAN + Overlay + WAN).
+     */
+    public var transport: NodeTransportPolicyDto
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Application product label for isolating beacons on shared UDP ports.
+         */product: String, 
+        /**
+         * Human-readable name advertised to peers.
+         */deviceName: String, 
+        /**
+         * Directory where `identity.seed`, `trust_store.json`, and `peer_addrs.json` live.
+         */dataDir: String, 
+        /**
+         * UDP discovery port (`0` = ephemeral, useful in tests).
+         */discoveryPort: UInt16, 
+        /**
+         * TCP listener port (`0` = ephemeral).
+         */tcpPort: UInt16, 
+        /**
+         * Transport policy (use [`default_seamless_transport_policy`] for LAN + Overlay + WAN).
+         */transport: NodeTransportPolicyDto) {
+        self.product = product
+        self.deviceName = deviceName
+        self.dataDir = dataDir
+        self.discoveryPort = discoveryPort
+        self.tcpPort = tcpPort
+        self.transport = transport
+    }
+}
+
+#if compiler(>=6)
+extension NodeConfigDto: Sendable {}
+#endif
+
+
+extension NodeConfigDto: Equatable, Hashable {
+    public static func ==(lhs: NodeConfigDto, rhs: NodeConfigDto) -> Bool {
+        if lhs.product != rhs.product {
+            return false
+        }
+        if lhs.deviceName != rhs.deviceName {
+            return false
+        }
+        if lhs.dataDir != rhs.dataDir {
+            return false
+        }
+        if lhs.discoveryPort != rhs.discoveryPort {
+            return false
+        }
+        if lhs.tcpPort != rhs.tcpPort {
+            return false
+        }
+        if lhs.transport != rhs.transport {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(product)
+        hasher.combine(deviceName)
+        hasher.combine(dataDir)
+        hasher.combine(discoveryPort)
+        hasher.combine(tcpPort)
+        hasher.combine(transport)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNodeConfigDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NodeConfigDto {
+        return
+            try NodeConfigDto(
+                product: FfiConverterString.read(from: &buf), 
+                deviceName: FfiConverterString.read(from: &buf), 
+                dataDir: FfiConverterString.read(from: &buf), 
+                discoveryPort: FfiConverterUInt16.read(from: &buf), 
+                tcpPort: FfiConverterUInt16.read(from: &buf), 
+                transport: FfiConverterTypeNodeTransportPolicyDto.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NodeConfigDto, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.product, into: &buf)
+        FfiConverterString.write(value.deviceName, into: &buf)
+        FfiConverterString.write(value.dataDir, into: &buf)
+        FfiConverterUInt16.write(value.discoveryPort, into: &buf)
+        FfiConverterUInt16.write(value.tcpPort, into: &buf)
+        FfiConverterTypeNodeTransportPolicyDto.write(value.transport, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeConfigDto_lift(_ buf: RustBuffer) throws -> NodeConfigDto {
+    return try FfiConverterTypeNodeConfigDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeConfigDto_lower(_ value: NodeConfigDto) -> RustBuffer {
+    return FfiConverterTypeNodeConfigDto.lower(value)
+}
+
+
+/**
+ * Observable snapshot of a peer managed by [`LuciolaNode`].
+ */
+public struct NodePeerSnapshotDto {
+    /**
+     * Canonical `sha256:<hex>` fingerprint of the peer's Ed25519 key.
+     */
+    public var fingerprint: String
+    /**
+     * Human-readable device name.
+     */
+    public var name: String
+    /**
+     * Local trust level (`None` if revoked or unknown).
+     */
+    public var trustLevel: TrustLevel?
+    /**
+     * Current active route (`Offline` when disconnected).
+     */
+    public var route: NodeRouteKind
+    /**
+     * Convenience mirror of `route != Offline`.
+     */
+    public var connected: Bool
+    /**
+     * Recorded physical LAN addresses.
+     */
+    public var lanAddrs: [String]
+    /**
+     * Recorded Overlay VPN unicast addresses.
+     */
+    public var overlayAddrs: [String]
+    /**
+     * Last observation epoch milliseconds.
+     */
+    public var lastSeenMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Canonical `sha256:<hex>` fingerprint of the peer's Ed25519 key.
+         */fingerprint: String, 
+        /**
+         * Human-readable device name.
+         */name: String, 
+        /**
+         * Local trust level (`None` if revoked or unknown).
+         */trustLevel: TrustLevel?, 
+        /**
+         * Current active route (`Offline` when disconnected).
+         */route: NodeRouteKind, 
+        /**
+         * Convenience mirror of `route != Offline`.
+         */connected: Bool, 
+        /**
+         * Recorded physical LAN addresses.
+         */lanAddrs: [String], 
+        /**
+         * Recorded Overlay VPN unicast addresses.
+         */overlayAddrs: [String], 
+        /**
+         * Last observation epoch milliseconds.
+         */lastSeenMs: UInt64) {
+        self.fingerprint = fingerprint
+        self.name = name
+        self.trustLevel = trustLevel
+        self.route = route
+        self.connected = connected
+        self.lanAddrs = lanAddrs
+        self.overlayAddrs = overlayAddrs
+        self.lastSeenMs = lastSeenMs
+    }
+}
+
+#if compiler(>=6)
+extension NodePeerSnapshotDto: Sendable {}
+#endif
+
+
+extension NodePeerSnapshotDto: Equatable, Hashable {
+    public static func ==(lhs: NodePeerSnapshotDto, rhs: NodePeerSnapshotDto) -> Bool {
+        if lhs.fingerprint != rhs.fingerprint {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.trustLevel != rhs.trustLevel {
+            return false
+        }
+        if lhs.route != rhs.route {
+            return false
+        }
+        if lhs.connected != rhs.connected {
+            return false
+        }
+        if lhs.lanAddrs != rhs.lanAddrs {
+            return false
+        }
+        if lhs.overlayAddrs != rhs.overlayAddrs {
+            return false
+        }
+        if lhs.lastSeenMs != rhs.lastSeenMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fingerprint)
+        hasher.combine(name)
+        hasher.combine(trustLevel)
+        hasher.combine(route)
+        hasher.combine(connected)
+        hasher.combine(lanAddrs)
+        hasher.combine(overlayAddrs)
+        hasher.combine(lastSeenMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNodePeerSnapshotDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NodePeerSnapshotDto {
+        return
+            try NodePeerSnapshotDto(
+                fingerprint: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                trustLevel: FfiConverterOptionTypeTrustLevel.read(from: &buf), 
+                route: FfiConverterTypeNodeRouteKind.read(from: &buf), 
+                connected: FfiConverterBool.read(from: &buf), 
+                lanAddrs: FfiConverterSequenceString.read(from: &buf), 
+                overlayAddrs: FfiConverterSequenceString.read(from: &buf), 
+                lastSeenMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NodePeerSnapshotDto, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.fingerprint, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionTypeTrustLevel.write(value.trustLevel, into: &buf)
+        FfiConverterTypeNodeRouteKind.write(value.route, into: &buf)
+        FfiConverterBool.write(value.connected, into: &buf)
+        FfiConverterSequenceString.write(value.lanAddrs, into: &buf)
+        FfiConverterSequenceString.write(value.overlayAddrs, into: &buf)
+        FfiConverterUInt64.write(value.lastSeenMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodePeerSnapshotDto_lift(_ buf: RustBuffer) throws -> NodePeerSnapshotDto {
+    return try FfiConverterTypeNodePeerSnapshotDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodePeerSnapshotDto_lower(_ value: NodePeerSnapshotDto) -> RustBuffer {
+    return FfiConverterTypeNodePeerSnapshotDto.lower(value)
+}
+
+
+/**
+ * Unified transport policy for [`LuciolaNode`].
+ */
+public struct NodeTransportPolicyDto {
+    /**
+     * Discover and connect directly over physical LAN.
+     */
+    public var enableLan: Bool
+    /**
+     * Discover and connect directly over Overlay VPNs (ZeroTier / Tailscale / WireGuard).
+     */
+    public var enableOverlay: Bool
+    /**
+     * Automatic WAN wakeup and failover policy for locally Full-trusted peers.
+     */
+    public var wan: NodeWanPolicyDto
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Discover and connect directly over physical LAN.
+         */enableLan: Bool, 
+        /**
+         * Discover and connect directly over Overlay VPNs (ZeroTier / Tailscale / WireGuard).
+         */enableOverlay: Bool, 
+        /**
+         * Automatic WAN wakeup and failover policy for locally Full-trusted peers.
+         */wan: NodeWanPolicyDto) {
+        self.enableLan = enableLan
+        self.enableOverlay = enableOverlay
+        self.wan = wan
+    }
+}
+
+#if compiler(>=6)
+extension NodeTransportPolicyDto: Sendable {}
+#endif
+
+
+extension NodeTransportPolicyDto: Equatable, Hashable {
+    public static func ==(lhs: NodeTransportPolicyDto, rhs: NodeTransportPolicyDto) -> Bool {
+        if lhs.enableLan != rhs.enableLan {
+            return false
+        }
+        if lhs.enableOverlay != rhs.enableOverlay {
+            return false
+        }
+        if lhs.wan != rhs.wan {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(enableLan)
+        hasher.combine(enableOverlay)
+        hasher.combine(wan)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNodeTransportPolicyDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NodeTransportPolicyDto {
+        return
+            try NodeTransportPolicyDto(
+                enableLan: FfiConverterBool.read(from: &buf), 
+                enableOverlay: FfiConverterBool.read(from: &buf), 
+                wan: FfiConverterTypeNodeWanPolicyDto.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NodeTransportPolicyDto, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.enableLan, into: &buf)
+        FfiConverterBool.write(value.enableOverlay, into: &buf)
+        FfiConverterTypeNodeWanPolicyDto.write(value.wan, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeTransportPolicyDto_lift(_ buf: RustBuffer) throws -> NodeTransportPolicyDto {
+    return try FfiConverterTypeNodeTransportPolicyDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeTransportPolicyDto_lower(_ value: NodeTransportPolicyDto) -> RustBuffer {
+    return FfiConverterTypeNodeTransportPolicyDto.lower(value)
+}
+
+
+/**
+ * WAN transport policy inside [`NodeTransportPolicyDto`].
+ */
+public struct NodeWanPolicyDto {
+    /**
+     * Enable automatic WAN standby mailbox and off-LAN failover for Full-trust peers.
+     */
+    public var enabled: Bool
+    /**
+     * Signaling endpoint (`wss://.../ws`, or loopback `ws://.../ws` in tests).
+     */
+    public var signalingEndpoint: String
+    /**
+     * Permit encrypted relay fallback when UDP hole punching cannot traverse NAT.
+     */
+    public var allowRelay: Bool
+    /**
+     * Attempt STUN + UDP hole punching before falling back to relay.
+     */
+    public var enableHolePunching: Bool
+    /**
+     * Optional HTTP CONNECT proxy (`None` = honour env vars, `Some("")` = direct).
+     */
+    public var proxy: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Enable automatic WAN standby mailbox and off-LAN failover for Full-trust peers.
+         */enabled: Bool, 
+        /**
+         * Signaling endpoint (`wss://.../ws`, or loopback `ws://.../ws` in tests).
+         */signalingEndpoint: String, 
+        /**
+         * Permit encrypted relay fallback when UDP hole punching cannot traverse NAT.
+         */allowRelay: Bool, 
+        /**
+         * Attempt STUN + UDP hole punching before falling back to relay.
+         */enableHolePunching: Bool, 
+        /**
+         * Optional HTTP CONNECT proxy (`None` = honour env vars, `Some("")` = direct).
+         */proxy: String?) {
+        self.enabled = enabled
+        self.signalingEndpoint = signalingEndpoint
+        self.allowRelay = allowRelay
+        self.enableHolePunching = enableHolePunching
+        self.proxy = proxy
+    }
+}
+
+#if compiler(>=6)
+extension NodeWanPolicyDto: Sendable {}
+#endif
+
+
+extension NodeWanPolicyDto: Equatable, Hashable {
+    public static func ==(lhs: NodeWanPolicyDto, rhs: NodeWanPolicyDto) -> Bool {
+        if lhs.enabled != rhs.enabled {
+            return false
+        }
+        if lhs.signalingEndpoint != rhs.signalingEndpoint {
+            return false
+        }
+        if lhs.allowRelay != rhs.allowRelay {
+            return false
+        }
+        if lhs.enableHolePunching != rhs.enableHolePunching {
+            return false
+        }
+        if lhs.proxy != rhs.proxy {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(enabled)
+        hasher.combine(signalingEndpoint)
+        hasher.combine(allowRelay)
+        hasher.combine(enableHolePunching)
+        hasher.combine(proxy)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNodeWanPolicyDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NodeWanPolicyDto {
+        return
+            try NodeWanPolicyDto(
+                enabled: FfiConverterBool.read(from: &buf), 
+                signalingEndpoint: FfiConverterString.read(from: &buf), 
+                allowRelay: FfiConverterBool.read(from: &buf), 
+                enableHolePunching: FfiConverterBool.read(from: &buf), 
+                proxy: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NodeWanPolicyDto, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.enabled, into: &buf)
+        FfiConverterString.write(value.signalingEndpoint, into: &buf)
+        FfiConverterBool.write(value.allowRelay, into: &buf)
+        FfiConverterBool.write(value.enableHolePunching, into: &buf)
+        FfiConverterOptionString.write(value.proxy, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeWanPolicyDto_lift(_ buf: RustBuffer) throws -> NodeWanPolicyDto {
+    return try FfiConverterTypeNodeWanPolicyDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeWanPolicyDto_lower(_ value: NodeWanPolicyDto) -> RustBuffer {
+    return FfiConverterTypeNodeWanPolicyDto.lower(value)
+}
+
+
+/**
  * Canonical pairing payload. `fingerprint` is the host's identity
  * fingerprint — bind trust on it; `pin` is the optional 6-digit compare.
  */
@@ -6243,6 +7111,289 @@ extension DialStatus: Equatable, Hashable {}
 
 
 /**
+ * Errors returned by [`LuciolaNode`] operations.
+ */
+public enum NodeFfiError: Swift.Error {
+
+    
+    
+    /**
+     * Filesystem or socket I/O error.
+     */
+    case Io(
+        /**
+         * Underlying OS error message.
+         */detail: String
+    )
+    /**
+     * UDP discovery bind error.
+     */
+    case Discovery(
+        /**
+         * Underlying discovery error message.
+         */detail: String
+    )
+    /**
+     * Peer is not locally Full-trusted (R8).
+     */
+    case NotTrusted(
+        /**
+         * Fingerprint of the untrusted peer.
+         */fingerprint: String
+    )
+    /**
+     * Invalid key or configuration parameter.
+     */
+    case InvalidArgument(
+        /**
+         * Explanation of the invalid parameter.
+         */detail: String
+    )
+    /**
+     * All enabled routes (LAN, Overlay, WAN) failed to reach the peer.
+     */
+    case Unreachable(
+        /**
+         * Aggregated per-tier diagnostics.
+         */detail: String
+    )
+    /**
+     * Sending a frame over the established channel failed.
+     */
+    case SendFailed(
+        /**
+         * Underlying send error message.
+         */detail: String
+    )
+    /**
+     * The node has already been shut down.
+     */
+    case Closed
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNodeFfiError: FfiConverterRustBuffer {
+    typealias SwiftType = NodeFfiError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NodeFfiError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Io(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .Discovery(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 3: return .NotTrusted(
+            fingerprint: try FfiConverterString.read(from: &buf)
+            )
+        case 4: return .InvalidArgument(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 5: return .Unreachable(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 6: return .SendFailed(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 7: return .Closed
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NodeFfiError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .Io(detail):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case let .Discovery(detail):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case let .NotTrusted(fingerprint):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(fingerprint, into: &buf)
+            
+        
+        case let .InvalidArgument(detail):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case let .Unreachable(detail):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case let .SendFailed(detail):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case .Closed:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeFfiError_lift(_ buf: RustBuffer) throws -> NodeFfiError {
+    return try FfiConverterTypeNodeFfiError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeFfiError_lower(_ value: NodeFfiError) -> RustBuffer {
+    return FfiConverterTypeNodeFfiError.lower(value)
+}
+
+
+extension NodeFfiError: Equatable, Hashable {}
+
+
+
+
+extension NodeFfiError: Foundation.LocalizedError {
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+}
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Active transport plane for a connected peer.
+ */
+
+public enum NodeRouteKind {
+    
+    /**
+     * No active transport session.
+     */
+    case offline
+    /**
+     * Direct TCP over physical LAN.
+     */
+    case lanDirect
+    /**
+     * Direct TCP over Overlay VPN (ZeroTier / Tailscale / WireGuard).
+     */
+    case overlayDirect
+    /**
+     * Direct UDP hole-punched WAN channel.
+     */
+    case wanHolePunched
+    /**
+     * End-to-end encrypted relay fallback over WAN signaling.
+     */
+    case wanRelay
+}
+
+
+#if compiler(>=6)
+extension NodeRouteKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNodeRouteKind: FfiConverterRustBuffer {
+    typealias SwiftType = NodeRouteKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NodeRouteKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .offline
+        
+        case 2: return .lanDirect
+        
+        case 3: return .overlayDirect
+        
+        case 4: return .wanHolePunched
+        
+        case 5: return .wanRelay
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NodeRouteKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .offline:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .lanDirect:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .overlayDirect:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .wanHolePunched:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .wanRelay:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeRouteKind_lift(_ buf: RustBuffer) throws -> NodeRouteKind {
+    return try FfiConverterTypeNodeRouteKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNodeRouteKind_lower(_ value: NodeRouteKind) -> RustBuffer {
+    return FfiConverterTypeNodeRouteKind.lower(value)
+}
+
+
+extension NodeRouteKind: Equatable, Hashable {}
+
+
+
+
+
+
+
+/**
  * Errors surfaced by the relay crypto exports.
  */
 public enum RelayCryptoError: Swift.Error {
@@ -7457,6 +8608,192 @@ public func FfiConverterCallbackInterfaceLogSink_lower(_ v: LogSink) -> UInt64 {
 
 
 /**
+ * Callback listener invoked on a dedicated OS thread for [`LuciolaNode`] events.
+ */
+public protocol NodeEventListener: AnyObject, Sendable {
+    
+    /**
+     * A peer's route, connection status, trust level, or address book changed.
+     */
+    func onPeerChanged(peer: NodePeerSnapshotDto) 
+    
+    /**
+     * An authenticated, encrypted application payload arrived from `fingerprint`.
+     */
+    func onMessage(fingerprint: String, route: NodeRouteKind, payload: Data) 
+    
+    /**
+     * Diagnostic / health state transition (e.g. discovery bind recovery or mailbox state).
+     */
+    func onHealthChanged(code: String, detail: String) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceNodeEventListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // This creates 1-element array, since this seems to be the only way to construct a const
+    // pointer that we can pass to the Rust code.
+    static let vtable: [UniffiVTableCallbackInterfaceNodeEventListener] = [UniffiVTableCallbackInterfaceNodeEventListener(
+        onPeerChanged: { (
+            uniffiHandle: UInt64,
+            peer: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceNodeEventListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onPeerChanged(
+                     peer: try FfiConverterTypeNodePeerSnapshotDto_lift(peer)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onMessage: { (
+            uniffiHandle: UInt64,
+            fingerprint: RustBuffer,
+            route: RustBuffer,
+            payload: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceNodeEventListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onMessage(
+                     fingerprint: try FfiConverterString.lift(fingerprint),
+                     route: try FfiConverterTypeNodeRouteKind_lift(route),
+                     payload: try FfiConverterData.lift(payload)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onHealthChanged: { (
+            uniffiHandle: UInt64,
+            code: RustBuffer,
+            detail: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceNodeEventListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onHealthChanged(
+                     code: try FfiConverterString.lift(code),
+                     detail: try FfiConverterString.lift(detail)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterCallbackInterfaceNodeEventListener.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface NodeEventListener: handle missing in uniffiFree")
+            }
+        }
+    )]
+}
+
+private func uniffiCallbackInitNodeEventListener() {
+    uniffi_luciola_uniffi_fn_init_callback_vtable_nodeeventlistener(UniffiCallbackInterfaceNodeEventListener.vtable)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceNodeEventListener {
+    fileprivate static let handleMap = UniffiHandleMap<NodeEventListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceNodeEventListener : FfiConverter {
+    typealias SwiftType = NodeEventListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceNodeEventListener_lift(_ handle: UInt64) throws -> NodeEventListener {
+    return try FfiConverterCallbackInterfaceNodeEventListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceNodeEventListener_lower(_ v: NodeEventListener) -> UInt64 {
+    return FfiConverterCallbackInterfaceNodeEventListener.lower(v)
+}
+
+
+
+
+/**
  * Callbacks from the discovery engine. Products must implement all four;
  * `on_peer_updated` fires on profile/address changes, `on_peer_lost` when a
  * peer exits or ages out (update your peer table), `on_error` reports
@@ -8489,6 +9826,31 @@ fileprivate struct FfiConverterSequenceTypeManualPeer: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeNodePeerSnapshotDto: FfiConverterRustBuffer {
+    typealias SwiftType = [NodePeerSnapshotDto]
+
+    public static func write(_ value: [NodePeerSnapshotDto], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeNodePeerSnapshotDto.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NodePeerSnapshotDto] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [NodePeerSnapshotDto]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeNodePeerSnapshotDto.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeTrustedDeviceInfo: FfiConverterRustBuffer {
     typealias SwiftType = [TrustedDeviceInfo]
 
@@ -8633,6 +9995,15 @@ public func connectWithPolicy(policy: RoutePolicyKind, lanBudgetMs: UInt64, lan:
 })
 }
 /**
+ * Strictly local-network-only policy (Overlay and WAN disabled).
+ */
+public func defaultLanOnlyTransportPolicy() -> NodeTransportPolicyDto  {
+    return try!  FfiConverterTypeNodeTransportPolicyDto_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_func_default_lan_only_transport_policy($0
+    )
+})
+}
+/**
  * Selection policy shared with the demos: first 3 IPv4 candidates plus the
  * first IPv6 GUA. Feed the result into [race_connect].
  */
@@ -8640,6 +10011,16 @@ public func defaultRaceCandidates(addresses: [String]) -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_luciola_uniffi_fn_func_default_race_candidates(
         FfiConverterSequenceString.lower(addresses),$0
+    )
+})
+}
+/**
+ * Default seamless connectivity policy: LAN + Overlay VPN + automatic WAN enabled
+ * using the built-in Cloudflare Worker signaling endpoint.
+ */
+public func defaultSeamlessTransportPolicy() -> NodeTransportPolicyDto  {
+    return try!  FfiConverterTypeNodeTransportPolicyDto_lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_func_default_seamless_transport_policy($0
     )
 })
 }
@@ -8697,6 +10078,16 @@ public func generateDeviceIdentity() -> DeviceIdentityInfo  {
 public func getDeviceMeta() -> DeviceMeta  {
     return try!  FfiConverterTypeDeviceMeta_lift(try! rustCall() {
     uniffi_luciola_uniffi_fn_func_get_device_meta($0
+    )
+})
+}
+/**
+ * Return `true` if at least one active Overlay VPN interface (ZeroTier / Tailscale /
+ * WireGuard) is present on this device.
+ */
+public func hasActiveOverlayNic() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_func_has_active_overlay_nic($0
     )
 })
 }
@@ -8778,6 +10169,27 @@ public func isVirtualNic(name: String) -> Bool  {
 public func localCandidateAddresses() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_luciola_uniffi_fn_func_local_candidate_addresses($0
+    )
+})
+}
+/**
+ * Return active Overlay VPN unicast IPv4 addresses (ZeroTier / Tailscale / WireGuard),
+ * excluding proxy fake-IP TUNs (`198.18.0.0/15`), loopback, link-local, and `/32` relays.
+ */
+public func overlayAddresses() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_func_overlay_addresses($0
+    )
+})
+}
+/**
+ * Return subnet-directed broadcast addresses for active Overlay VPN interfaces
+ * (e.g. ZeroTier `/16` or `/24` subnets). Excludes point-to-point CGNAT (`100.64.0.0/10`)
+ * and proxy TUNs (`198.18.0.0/15`).
+ */
+public func overlayBroadcastAddresses() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_luciola_uniffi_fn_func_overlay_broadcast_addresses($0
     )
 })
 }
@@ -9095,7 +10507,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_luciola_uniffi_checksum_func_connect_with_policy() != 35820) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_luciola_uniffi_checksum_func_default_lan_only_transport_policy() != 52563) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_luciola_uniffi_checksum_func_default_race_candidates() != 52364) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_func_default_seamless_transport_policy() != 8715) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_func_derive_rendezvous_room_id() != 8384) {
@@ -9111,6 +10529,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_func_get_device_meta() != 13951) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_func_has_active_overlay_nic() != 32599) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_func_identity_fingerprint() != 8719) {
@@ -9135,6 +10556,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_func_local_candidate_addresses() != 47155) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_func_overlay_addresses() != 64648) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_func_overlay_broadcast_addresses() != 48519) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_func_parse_pairing_uri() != 46692) {
@@ -9231,6 +10658,42 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_discoverysession_stop() != 1480) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_add_peer_addresses() != 40869) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_connect_peer() != 29228) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_fingerprint() != 7881) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_notify_network_changed() != 19348) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_peers() != 3648) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_public_key() != 2816) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_revoke_trust() != 10333) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_send() != 33076) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_set_trust() != 35774) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_shutdown() != 50947) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_tcp_port() != 16421) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_luciolanode_update_transport_policy() != 3674) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_luciola_uniffi_checksum_method_replayguard_check() != 10863) {
@@ -9431,6 +10894,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_luciola_uniffi_checksum_constructor_discoverysession_new() != 49533) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_luciola_uniffi_checksum_constructor_luciolanode_start() != 5093) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_luciola_uniffi_checksum_constructor_replayguard_new() != 1522) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9467,6 +10933,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_luciola_uniffi_checksum_method_logsink_log() != 26187) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_peer_changed() != 44395) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_message() != 36142) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_health_changed() != 35459) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_luciola_uniffi_checksum_method_onpeerdiscovered_on_peer_discovered() != 64667) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9491,6 +10966,7 @@ private let initializationResult: InitializationResult = {
 
     uniffiCallbackInitHubEventListener()
     uniffiCallbackInitLogSink()
+    uniffiCallbackInitNodeEventListener()
     uniffiCallbackInitOnPeerDiscovered()
     uniffiCallbackInitSecureSessionListener()
     uniffiCallbackInitTransferListener()

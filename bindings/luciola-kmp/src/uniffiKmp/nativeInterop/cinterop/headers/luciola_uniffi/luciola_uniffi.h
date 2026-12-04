@@ -166,6 +166,18 @@ typedef void (*UniffiCallbackInterfaceLogSinkMethod0)(int64_t, RustBuffer, RustB
         UniffiRustCallStatus *_Nonnull uniffiCallStatus
     );
 
+typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod0)(int64_t, RustBuffer, void *, 
+        UniffiRustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod1)(int64_t, RustBuffer, RustBuffer, RustBuffer, void *, 
+        UniffiRustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod2)(int64_t, RustBuffer, RustBuffer, void *, 
+        UniffiRustCallStatus *_Nonnull uniffiCallStatus
+    );
+
 typedef void (*UniffiCallbackInterfaceOnPeerDiscoveredMethod0)(int64_t, RustBuffer, void *, 
         UniffiRustCallStatus *_Nonnull uniffiCallStatus
     );
@@ -206,6 +218,13 @@ typedef struct UniffiVTableCallbackInterfaceLogSink {
     UniffiCallbackInterfaceLogSinkMethod0 log;
     UniffiCallbackInterfaceFree uniffiFree;
 } UniffiVTableCallbackInterfaceLogSink;
+
+typedef struct UniffiVTableCallbackInterfaceNodeEventListener {
+    UniffiCallbackInterfaceNodeEventListenerMethod0 onPeerChanged;
+    UniffiCallbackInterfaceNodeEventListenerMethod1 onMessage;
+    UniffiCallbackInterfaceNodeEventListenerMethod2 onHealthChanged;
+    UniffiCallbackInterfaceFree uniffiFree;
+} UniffiVTableCallbackInterfaceNodeEventListener;
 
 typedef struct UniffiVTableCallbackInterfaceOnPeerDiscovered {
     UniffiCallbackInterfaceOnPeerDiscoveredMethod0 onPeerDiscovered;
@@ -260,6 +279,36 @@ void uniffi_luciola_uniffi_fn_method_discoverysession_set_product_filter(void * 
 void uniffi_luciola_uniffi_fn_method_discoverysession_start(void * ptr, int64_t listener, UniffiRustCallStatus *_Nonnull out_status
 );
 void uniffi_luciola_uniffi_fn_method_discoverysession_stop(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void * uniffi_luciola_uniffi_fn_clone_luciolanode(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_free_luciolanode(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void * uniffi_luciola_uniffi_fn_constructor_luciolanode_start(RustBuffer config, int64_t listener, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_method_luciolanode_add_peer_addresses(void * ptr, RustBuffer fingerprint, RustBuffer lanAddrs, RustBuffer overlayAddrs, int16_t tcpPort, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_connect_peer(void * ptr, RustBuffer fingerprint, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_fingerprint(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_method_luciolanode_notify_network_changed(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_peers(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_public_key(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+int8_t uniffi_luciola_uniffi_fn_method_luciolanode_revoke_trust(void * ptr, RustBuffer fingerprint, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_send(void * ptr, RustBuffer fingerprint, RustBuffer payload, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_set_trust(void * ptr, RustBuffer name, RustBuffer publicKey, RustBuffer level, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_method_luciolanode_shutdown(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+int16_t uniffi_luciola_uniffi_fn_method_luciolanode_tcp_port(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_luciola_uniffi_fn_method_luciolanode_update_transport_policy(void * ptr, RustBuffer policy, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_luciola_uniffi_fn_clone_replayguard(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
@@ -439,6 +488,8 @@ void uniffi_luciola_uniffi_fn_init_callback_vtable_hubeventlistener(UniffiVTable
 );
 void uniffi_luciola_uniffi_fn_init_callback_vtable_logsink(UniffiVTableCallbackInterfaceLogSink const * vtable
 );
+void uniffi_luciola_uniffi_fn_init_callback_vtable_nodeeventlistener(UniffiVTableCallbackInterfaceNodeEventListener const * vtable
+);
 void uniffi_luciola_uniffi_fn_init_callback_vtable_onpeerdiscovered(UniffiVTableCallbackInterfaceOnPeerDiscovered const * vtable
 );
 void uniffi_luciola_uniffi_fn_init_callback_vtable_securesessionlistener(UniffiVTableCallbackInterfaceSecureSessionListener const * vtable
@@ -462,7 +513,13 @@ void * uniffi_luciola_uniffi_fn_func_connect_wan_stream(RustBuffer config, int32
 );
 void * uniffi_luciola_uniffi_fn_func_connect_with_policy(RustBuffer policy, int64_t lanBudgetMs, RustBuffer lan, RustBuffer wan, UniffiRustCallStatus *_Nonnull out_status
 );
+RustBuffer uniffi_luciola_uniffi_fn_func_default_lan_only_transport_policy(UniffiRustCallStatus *_Nonnull out_status
+    
+);
 RustBuffer uniffi_luciola_uniffi_fn_func_default_race_candidates(RustBuffer addresses, UniffiRustCallStatus *_Nonnull out_status
+);
+RustBuffer uniffi_luciola_uniffi_fn_func_default_seamless_transport_policy(UniffiRustCallStatus *_Nonnull out_status
+    
 );
 RustBuffer uniffi_luciola_uniffi_fn_func_derive_rendezvous_room_id(RustBuffer myPk, RustBuffer peerPk, RustBuffer psk, RustBuffer epoch, UniffiRustCallStatus *_Nonnull out_status
 );
@@ -475,6 +532,9 @@ RustBuffer uniffi_luciola_uniffi_fn_func_generate_device_identity(UniffiRustCall
     
 );
 RustBuffer uniffi_luciola_uniffi_fn_func_get_device_meta(UniffiRustCallStatus *_Nonnull out_status
+    
+);
+int8_t uniffi_luciola_uniffi_fn_func_has_active_overlay_nic(UniffiRustCallStatus *_Nonnull out_status
     
 );
 RustBuffer uniffi_luciola_uniffi_fn_func_identity_fingerprint(RustBuffer publicKey, UniffiRustCallStatus *_Nonnull out_status
@@ -492,6 +552,12 @@ int8_t uniffi_luciola_uniffi_fn_func_is_tun_virtual_ip(RustBuffer address, Uniff
 int8_t uniffi_luciola_uniffi_fn_func_is_virtual_nic(RustBuffer name, UniffiRustCallStatus *_Nonnull out_status
 );
 RustBuffer uniffi_luciola_uniffi_fn_func_local_candidate_addresses(UniffiRustCallStatus *_Nonnull out_status
+    
+);
+RustBuffer uniffi_luciola_uniffi_fn_func_overlay_addresses(UniffiRustCallStatus *_Nonnull out_status
+    
+);
+RustBuffer uniffi_luciola_uniffi_fn_func_overlay_broadcast_addresses(UniffiRustCallStatus *_Nonnull out_status
     
 );
 RustBuffer uniffi_luciola_uniffi_fn_func_parse_pairing_uri(RustBuffer uri, UniffiRustCallStatus *_Nonnull out_status
@@ -678,7 +744,13 @@ int16_t uniffi_luciola_uniffi_checksum_func_connect_wan_stream(void
 int16_t uniffi_luciola_uniffi_checksum_func_connect_with_policy(void
     
 );
+int16_t uniffi_luciola_uniffi_checksum_func_default_lan_only_transport_policy(void
+    
+);
 int16_t uniffi_luciola_uniffi_checksum_func_default_race_candidates(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_func_default_seamless_transport_policy(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_derive_rendezvous_room_id(void
@@ -694,6 +766,9 @@ int16_t uniffi_luciola_uniffi_checksum_func_generate_device_identity(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_get_device_meta(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_func_has_active_overlay_nic(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_identity_fingerprint(void
@@ -718,6 +793,12 @@ int16_t uniffi_luciola_uniffi_checksum_func_is_virtual_nic(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_local_candidate_addresses(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_func_overlay_addresses(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_func_overlay_broadcast_addresses(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_func_parse_pairing_uri(void
@@ -814,6 +895,42 @@ int16_t uniffi_luciola_uniffi_checksum_method_discoverysession_start(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_method_discoverysession_stop(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_add_peer_addresses(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_connect_peer(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_fingerprint(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_notify_network_changed(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_peers(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_public_key(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_revoke_trust(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_send(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_set_trust(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_shutdown(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_tcp_port(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_luciolanode_update_transport_policy(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_method_replayguard_check(void
@@ -1014,6 +1131,9 @@ int16_t uniffi_luciola_uniffi_checksum_constructor_confirmationcodechallenge_wit
 int16_t uniffi_luciola_uniffi_checksum_constructor_discoverysession_new(void
     
 );
+int16_t uniffi_luciola_uniffi_checksum_constructor_luciolanode_start(void
+    
+);
 int16_t uniffi_luciola_uniffi_checksum_constructor_replayguard_new(void
     
 );
@@ -1048,6 +1168,15 @@ int16_t uniffi_luciola_uniffi_checksum_method_hubeventlistener_on_peer_rejected(
     
 );
 int16_t uniffi_luciola_uniffi_checksum_method_logsink_log(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_peer_changed(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_message(void
+    
+);
+int16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_health_changed(void
     
 );
 int16_t uniffi_luciola_uniffi_checksum_method_onpeerdiscovered_on_peer_discovered(void

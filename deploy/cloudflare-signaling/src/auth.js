@@ -6,11 +6,18 @@
 // definition of "valid request".
 
 export const AUTH_PREFIX = "LUCIOLA_WAN_AUTH";
+export const MAILBOX_AUTH_PREFIX = "LUCIOLA_WAN_MAILBOX";
+export const KNOCK_AUTH_PREFIX = "LUCIOLA_WAN_KNOCK";
 export const EPOCH_SECONDS = 600;
 /** Matches the Rust client's MAX_SIGNAL_FRAME * 2 (hex-encoded ciphertext). */
 export const MAX_MESSAGE_BYTES = 32 * 1024;
+/** Upper bound on one encrypted knock payload posted to /knock. */
+export const MAX_KNOCK_BYTES = 2048;
 export const MAX_JOINS_PER_MINUTE = 20;
+export const MAX_KNOCKS_PER_MINUTE = 30;
 export const MAX_MESSAGES_PER_SECOND = 256;
+export const MAILBOX_PENDING_MAX = 16;
+export const KNOCK_TTL_MS = 60 * 1000;
 /**
  * Room storage TTL must exceed the full `epoch +/- 1` admission window
  * (`3 * EPOCH_SECONDS = 30 min`) so the Durable Object alarm cannot wipe the
@@ -37,6 +44,20 @@ export function currentEpoch(nowMs = Date.now()) {
 export function authPayload({ room, epoch, nonce, peer }) {
   return new TextEncoder().encode(
     `${AUTH_PREFIX}:${room}:${epoch}:${nonce}:${peer}`,
+  );
+}
+
+/** Exact bytes signed by an always-on device subscribing to GET /mailbox. */
+export function mailboxAuthPayload({ owner, epoch, nonce }) {
+  return new TextEncoder().encode(
+    `${MAILBOX_AUTH_PREFIX}:${owner}:${epoch}:${nonce}`,
+  );
+}
+
+/** Exact bytes signed by a roaming peer posting an encrypted wakeup to POST /knock. */
+export function knockAuthPayload({ to, from, epoch, nonce }) {
+  return new TextEncoder().encode(
+    `${KNOCK_AUTH_PREFIX}:${to}:${from}:${epoch}:${nonce}`,
   );
 }
 
@@ -80,6 +101,57 @@ export function validateParams(params, nowMs = Date.now()) {
     return bad("epoch outside the accepted window");
   }
   return { ok: true, value: { room, peer, nonce, epoch, sig } };
+}
+
+/** Validate query parameters for GET /mailbox (standby wakeup subscription). */
+export function validateMailboxParams(params, nowMs = Date.now()) {
+  const owner = params.get("owner");
+  const nonce = params.get("nonce");
+  const epoch = params.get("epoch");
+  const sig = params.get("sig");
+
+  const bad = (message) => ({ ok: false, status: 400, message });
+  if (!owner || !nonce || !epoch || !sig) {
+    return bad("missing required query parameters: owner, nonce, epoch, sig");
+  }
+  if (!PEER_RE.test(owner)) return bad("owner must be 64 lowercase hex chars (32-byte Ed25519 key)");
+  if (!NONCE_RE.test(nonce)) return bad("nonce must be 32 lowercase hex chars (16 random bytes)");
+  if (!SIG_RE.test(sig)) return bad("sig must be 128 lowercase hex chars (64-byte Ed25519 signature)");
+  if (!EPOCH_RE.test(epoch)) return bad("epoch must be a decimal integer");
+
+  const epochNum = Number(epoch);
+  if (!Number.isSafeInteger(epochNum)) return bad("epoch is out of range");
+  if (Math.abs(epochNum - currentEpoch(nowMs)) > 1) {
+    return bad("epoch outside the accepted window");
+  }
+  return { ok: true, value: { owner, nonce, epoch, sig } };
+}
+
+/** Validate query parameters for POST /knock (encrypted wakeup delivery). */
+export function validateKnockParams(params, nowMs = Date.now()) {
+  const to = params.get("to");
+  const from = params.get("from");
+  const nonce = params.get("nonce");
+  const epoch = params.get("epoch");
+  const sig = params.get("sig");
+
+  const bad = (message) => ({ ok: false, status: 400, message });
+  if (!to || !from || !nonce || !epoch || !sig) {
+    return bad("missing required query parameters: to, from, nonce, epoch, sig");
+  }
+  if (!PEER_RE.test(to)) return bad("to must be 64 lowercase hex chars (32-byte Ed25519 key)");
+  if (!PEER_RE.test(from)) return bad("from must be 64 lowercase hex chars (32-byte Ed25519 key)");
+  if (to === from) return bad("cannot knock self");
+  if (!NONCE_RE.test(nonce)) return bad("nonce must be 32 lowercase hex chars (16 random bytes)");
+  if (!SIG_RE.test(sig)) return bad("sig must be 128 lowercase hex chars (64-byte Ed25519 signature)");
+  if (!EPOCH_RE.test(epoch)) return bad("epoch must be a decimal integer");
+
+  const epochNum = Number(epoch);
+  if (!Number.isSafeInteger(epochNum)) return bad("epoch is out of range");
+  if (Math.abs(epochNum - currentEpoch(nowMs)) > 1) {
+    return bad("epoch outside the accepted window");
+  }
+  return { ok: true, value: { to, from, nonce, epoch, sig } };
 }
 
 /**
@@ -139,4 +211,11 @@ export function nextJoinBudget(state, nowMs = Date.now()) {
   const minute = Math.floor(nowMs / 60_000);
   const count = state && state.minute === minute ? (state.count ?? 0) + 1 : 1;
   return { minute, count, allowed: count <= MAX_JOINS_PER_MINUTE };
+}
+
+/** Per-minute knock budget persisted in Durable Object mailbox storage. */
+export function nextKnockBudget(state, nowMs = Date.now()) {
+  const minute = Math.floor(nowMs / 60_000);
+  const count = state && state.minute === minute ? (state.count ?? 0) + 1 : 1;
+  return { minute, count, allowed: count <= MAX_KNOCKS_PER_MINUTE };
 }

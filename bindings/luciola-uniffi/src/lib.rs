@@ -7,8 +7,14 @@
 
 uniffi::setup_scaffolding!();
 
+mod node;
 mod wan_data_stream;
 
+pub use node::{
+    default_lan_only_transport_policy, default_seamless_transport_policy, has_active_overlay_nic,
+    overlay_addresses, overlay_broadcast_addresses, LuciolaNode, NodeConfigDto, NodeEventListener,
+    NodeFfiError, NodePeerSnapshotDto, NodeRouteKind, NodeTransportPolicyDto, NodeWanPolicyDto,
+};
 pub use wan_data_stream::{connect_wan_stream, WanDataStream};
 
 use luciola_ip::{is_lan_address as ip_is_lan, is_proxy_tun_address};
@@ -1154,12 +1160,12 @@ const MAX_LINK_TIMER_MS: u64 = 86_400_000;
 /// foreign `SecureSessionListener` callbacks never execute on `wan_runtime()`'s
 /// 2 Tokio worker threads (preventing both nested `block_on` panics and worker
 /// starvation). Exits cleanly once its sender is dropped.
-struct CallbackDispatcher {
+pub(crate) struct CallbackDispatcher {
     tx: std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>,
 }
 
 impl CallbackDispatcher {
-    fn spawn(thread_name: &'static str) -> Self {
+    pub(crate) fn spawn(thread_name: &'static str) -> Self {
         let (tx, rx) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
         let _ = std::thread::Builder::new()
             .name(thread_name.to_string())
@@ -1171,7 +1177,7 @@ impl CallbackDispatcher {
         Self { tx }
     }
 
-    fn dispatch<F: FnOnce() + Send + 'static>(&self, f: F) {
+    pub(crate) fn dispatch<F: FnOnce() + Send + 'static>(&self, f: F) {
         let _ = self.tx.send(Box::new(f));
     }
 }
@@ -2387,7 +2393,7 @@ fn require_key(bytes: &[u8], field: &str) -> Result<[u8; 32], WanFfiError> {
     })
 }
 
-fn wan_runtime() -> &'static tokio::runtime::Runtime {
+pub(crate) fn wan_runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()

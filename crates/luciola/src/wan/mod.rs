@@ -17,6 +17,7 @@ mod arq;
 mod bridge;
 mod edge;
 pub mod link;
+pub mod mailbox;
 pub mod pool;
 mod proxy;
 pub mod route;

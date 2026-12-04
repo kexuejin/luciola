@@ -286,6 +286,27 @@ typedef void (*UniffiCallbackInterfaceLogSinkMethod0)(uint64_t, RustBuffer, Rust
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD0
+typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD1
+typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod1)(uint64_t, RustBuffer, RustBuffer, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_NODE_EVENT_LISTENER_METHOD2
+typedef void (*UniffiCallbackInterfaceNodeEventListenerMethod2)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_ON_PEER_DISCOVERED_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_ON_PEER_DISCOVERED_METHOD0
 typedef void (*UniffiCallbackInterfaceOnPeerDiscoveredMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
@@ -352,6 +373,16 @@ typedef struct UniffiVTableCallbackInterfaceLogSink {
     UniffiCallbackInterfaceLogSinkMethod0 _Nonnull log;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceLogSink;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_NODE_EVENT_LISTENER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_NODE_EVENT_LISTENER
+typedef struct UniffiVTableCallbackInterfaceNodeEventListener {
+    UniffiCallbackInterfaceNodeEventListenerMethod0 _Nonnull onPeerChanged;
+    UniffiCallbackInterfaceNodeEventListenerMethod1 _Nonnull onMessage;
+    UniffiCallbackInterfaceNodeEventListenerMethod2 _Nonnull onHealthChanged;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceNodeEventListener;
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_ON_PEER_DISCOVERED
@@ -466,6 +497,81 @@ void uniffi_luciola_uniffi_fn_method_discoverysession_start(void*_Nonnull ptr, u
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_DISCOVERYSESSION_STOP
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_DISCOVERYSESSION_STOP
 void uniffi_luciola_uniffi_fn_method_discoverysession_stop(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_CLONE_LUCIOLANODE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_CLONE_LUCIOLANODE
+void*_Nonnull uniffi_luciola_uniffi_fn_clone_luciolanode(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FREE_LUCIOLANODE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FREE_LUCIOLANODE
+void uniffi_luciola_uniffi_fn_free_luciolanode(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_CONSTRUCTOR_LUCIOLANODE_START
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_CONSTRUCTOR_LUCIOLANODE_START
+void*_Nonnull uniffi_luciola_uniffi_fn_constructor_luciolanode_start(RustBuffer config, uint64_t listener, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_ADD_PEER_ADDRESSES
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_ADD_PEER_ADDRESSES
+void uniffi_luciola_uniffi_fn_method_luciolanode_add_peer_addresses(void*_Nonnull ptr, RustBuffer fingerprint, RustBuffer lan_addrs, RustBuffer overlay_addrs, uint16_t tcp_port, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_CONNECT_PEER
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_CONNECT_PEER
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_connect_peer(void*_Nonnull ptr, RustBuffer fingerprint, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_FINGERPRINT
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_FINGERPRINT
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_fingerprint(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_NOTIFY_NETWORK_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_NOTIFY_NETWORK_CHANGED
+void uniffi_luciola_uniffi_fn_method_luciolanode_notify_network_changed(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_PEERS
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_PEERS
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_peers(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_PUBLIC_KEY
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_PUBLIC_KEY
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_public_key(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_REVOKE_TRUST
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_REVOKE_TRUST
+int8_t uniffi_luciola_uniffi_fn_method_luciolanode_revoke_trust(void*_Nonnull ptr, RustBuffer fingerprint, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_SEND
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_SEND
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_send(void*_Nonnull ptr, RustBuffer fingerprint, RustBuffer payload, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_SET_TRUST
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_SET_TRUST
+RustBuffer uniffi_luciola_uniffi_fn_method_luciolanode_set_trust(void*_Nonnull ptr, RustBuffer name, RustBuffer public_key, RustBuffer level, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_SHUTDOWN
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_SHUTDOWN
+void uniffi_luciola_uniffi_fn_method_luciolanode_shutdown(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_TCP_PORT
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_TCP_PORT
+uint16_t uniffi_luciola_uniffi_fn_method_luciolanode_tcp_port(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_UPDATE_TRANSPORT_POLICY
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_METHOD_LUCIOLANODE_UPDATE_TRANSPORT_POLICY
+void uniffi_luciola_uniffi_fn_method_luciolanode_update_transport_policy(void*_Nonnull ptr, RustBuffer policy, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_CLONE_REPLAYGUARD
@@ -910,6 +1016,11 @@ void uniffi_luciola_uniffi_fn_init_callback_vtable_hubeventlistener(const Uniffi
 void uniffi_luciola_uniffi_fn_init_callback_vtable_logsink(const UniffiVTableCallbackInterfaceLogSink* _Nonnull vtable
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_INIT_CALLBACK_VTABLE_NODEEVENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_INIT_CALLBACK_VTABLE_NODEEVENTLISTENER
+void uniffi_luciola_uniffi_fn_init_callback_vtable_nodeeventlistener(const UniffiVTableCallbackInterfaceNodeEventListener* _Nonnull vtable
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_INIT_CALLBACK_VTABLE_ONPEERDISCOVERED
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_INIT_CALLBACK_VTABLE_ONPEERDISCOVERED
 void uniffi_luciola_uniffi_fn_init_callback_vtable_onpeerdiscovered(const UniffiVTableCallbackInterfaceOnPeerDiscovered* _Nonnull vtable
@@ -966,9 +1077,21 @@ void*_Nonnull uniffi_luciola_uniffi_fn_func_connect_wan_stream(RustBuffer config
 void*_Nonnull uniffi_luciola_uniffi_fn_func_connect_with_policy(RustBuffer policy, uint64_t lan_budget_ms, RustBuffer lan, RustBuffer wan, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_DEFAULT_LAN_ONLY_TRANSPORT_POLICY
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_DEFAULT_LAN_ONLY_TRANSPORT_POLICY
+RustBuffer uniffi_luciola_uniffi_fn_func_default_lan_only_transport_policy(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_DEFAULT_RACE_CANDIDATES
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_DEFAULT_RACE_CANDIDATES
 RustBuffer uniffi_luciola_uniffi_fn_func_default_race_candidates(RustBuffer addresses, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_DEFAULT_SEAMLESS_TRANSPORT_POLICY
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_DEFAULT_SEAMLESS_TRANSPORT_POLICY
+RustBuffer uniffi_luciola_uniffi_fn_func_default_seamless_transport_policy(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_DERIVE_RENDEZVOUS_ROOM_ID
@@ -996,6 +1119,12 @@ RustBuffer uniffi_luciola_uniffi_fn_func_generate_device_identity(RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_GET_DEVICE_META
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_GET_DEVICE_META
 RustBuffer uniffi_luciola_uniffi_fn_func_get_device_meta(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_HAS_ACTIVE_OVERLAY_NIC
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_HAS_ACTIVE_OVERLAY_NIC
+int8_t uniffi_luciola_uniffi_fn_func_has_active_overlay_nic(RustCallStatus *_Nonnull out_status
     
 );
 #endif
@@ -1037,6 +1166,18 @@ int8_t uniffi_luciola_uniffi_fn_func_is_virtual_nic(RustBuffer name, RustCallSta
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_LOCAL_CANDIDATE_ADDRESSES
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_LOCAL_CANDIDATE_ADDRESSES
 RustBuffer uniffi_luciola_uniffi_fn_func_local_candidate_addresses(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_OVERLAY_ADDRESSES
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_OVERLAY_ADDRESSES
+RustBuffer uniffi_luciola_uniffi_fn_func_overlay_addresses(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_OVERLAY_BROADCAST_ADDRESSES
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_FN_FUNC_OVERLAY_BROADCAST_ADDRESSES
+RustBuffer uniffi_luciola_uniffi_fn_func_overlay_broadcast_addresses(RustCallStatus *_Nonnull out_status
     
 );
 #endif
@@ -1482,9 +1623,21 @@ uint16_t uniffi_luciola_uniffi_checksum_func_connect_with_policy(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_DEFAULT_LAN_ONLY_TRANSPORT_POLICY
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_DEFAULT_LAN_ONLY_TRANSPORT_POLICY
+uint16_t uniffi_luciola_uniffi_checksum_func_default_lan_only_transport_policy(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_DEFAULT_RACE_CANDIDATES
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_DEFAULT_RACE_CANDIDATES
 uint16_t uniffi_luciola_uniffi_checksum_func_default_race_candidates(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_DEFAULT_SEAMLESS_TRANSPORT_POLICY
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_DEFAULT_SEAMLESS_TRANSPORT_POLICY
+uint16_t uniffi_luciola_uniffi_checksum_func_default_seamless_transport_policy(void
     
 );
 #endif
@@ -1515,6 +1668,12 @@ uint16_t uniffi_luciola_uniffi_checksum_func_generate_device_identity(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_GET_DEVICE_META
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_GET_DEVICE_META
 uint16_t uniffi_luciola_uniffi_checksum_func_get_device_meta(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_HAS_ACTIVE_OVERLAY_NIC
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_HAS_ACTIVE_OVERLAY_NIC
+uint16_t uniffi_luciola_uniffi_checksum_func_has_active_overlay_nic(void
     
 );
 #endif
@@ -1563,6 +1722,18 @@ uint16_t uniffi_luciola_uniffi_checksum_func_is_virtual_nic(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_LOCAL_CANDIDATE_ADDRESSES
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_LOCAL_CANDIDATE_ADDRESSES
 uint16_t uniffi_luciola_uniffi_checksum_func_local_candidate_addresses(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_OVERLAY_ADDRESSES
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_OVERLAY_ADDRESSES
+uint16_t uniffi_luciola_uniffi_checksum_func_overlay_addresses(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_OVERLAY_BROADCAST_ADDRESSES
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_FUNC_OVERLAY_BROADCAST_ADDRESSES
+uint16_t uniffi_luciola_uniffi_checksum_func_overlay_broadcast_addresses(void
     
 );
 #endif
@@ -1755,6 +1926,78 @@ uint16_t uniffi_luciola_uniffi_checksum_method_discoverysession_start(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_DISCOVERYSESSION_STOP
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_DISCOVERYSESSION_STOP
 uint16_t uniffi_luciola_uniffi_checksum_method_discoverysession_stop(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_ADD_PEER_ADDRESSES
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_ADD_PEER_ADDRESSES
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_add_peer_addresses(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_CONNECT_PEER
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_CONNECT_PEER
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_connect_peer(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_FINGERPRINT
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_FINGERPRINT
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_fingerprint(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_NOTIFY_NETWORK_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_NOTIFY_NETWORK_CHANGED
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_notify_network_changed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_PEERS
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_PEERS
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_peers(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_PUBLIC_KEY
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_PUBLIC_KEY
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_public_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_REVOKE_TRUST
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_REVOKE_TRUST
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_revoke_trust(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_SEND
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_SEND
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_send(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_SET_TRUST
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_SET_TRUST
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_set_trust(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_SHUTDOWN
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_SHUTDOWN
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_shutdown(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_TCP_PORT
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_TCP_PORT
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_tcp_port(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_UPDATE_TRANSPORT_POLICY
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LUCIOLANODE_UPDATE_TRANSPORT_POLICY
+uint16_t uniffi_luciola_uniffi_checksum_method_luciolanode_update_transport_policy(void
     
 );
 #endif
@@ -2154,6 +2397,12 @@ uint16_t uniffi_luciola_uniffi_checksum_constructor_discoverysession_new(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_CONSTRUCTOR_LUCIOLANODE_START
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_CONSTRUCTOR_LUCIOLANODE_START
+uint16_t uniffi_luciola_uniffi_checksum_constructor_luciolanode_start(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_CONSTRUCTOR_REPLAYGUARD_NEW
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_CONSTRUCTOR_REPLAYGUARD_NEW
 uint16_t uniffi_luciola_uniffi_checksum_constructor_replayguard_new(void
@@ -2223,6 +2472,24 @@ uint16_t uniffi_luciola_uniffi_checksum_method_hubeventlistener_on_peer_rejected
 #ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LOGSINK_LOG
 #define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_LOGSINK_LOG
 uint16_t uniffi_luciola_uniffi_checksum_method_logsink_log(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_PEER_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_PEER_CHANGED
+uint16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_peer_changed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_MESSAGE
+uint16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_message(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_HEALTH_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_LUCIOLA_UNIFFI_CHECKSUM_METHOD_NODEEVENTLISTENER_ON_HEALTH_CHANGED
+uint16_t uniffi_luciola_uniffi_checksum_method_nodeeventlistener_on_health_changed(void
     
 );
 #endif

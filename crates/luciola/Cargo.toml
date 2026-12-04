@@ -12,10 +12,10 @@ categories = ["network-programming", "asynchronous"]
 description = "Lightweight, resilient LAN peer discovery and interface intelligence engine"
 
 [dependencies]
-luciola-ip = { path = "../luciola-ip", version = "0.16.0" }
-luciola-net = { path = "../luciola-net", version = "0.16.0" }
-luciola-proto = { path = "../luciola-proto", version = "0.16.0" }
-luciola-transfer = { path = "../luciola-transfer", version = "0.16.0", optional = true }
+luciola-ip = { path = "../luciola-ip", version = "0.17.0" }
+luciola-net = { path = "../luciola-net", version = "0.17.0" }
+luciola-proto = { path = "../luciola-proto", version = "0.17.0" }
+luciola-transfer = { path = "../luciola-transfer", version = "0.17.0", optional = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
 tracing.workspace = true
 thiserror.workspace = true
@@ -32,6 +32,8 @@ socket2.workspace = true
 rand.workspace = true
 zeroize.workspace = true
 tokio-tungstenite.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "0.26"
 rustls.workspace = true
 futures-util.workspace = true
 
@@ -40,5 +42,5 @@ default = ["transfer"]
 transfer = ["dep:luciola-transfer"]
 
 [dev-dependencies]
-luciola-net = { path = "../luciola-net", version = "0.16.0" }
+luciola-net = { path = "../luciola-net", version = "0.17.0" }
 network-interface = "2.0"

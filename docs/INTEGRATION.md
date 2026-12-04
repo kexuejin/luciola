@@ -234,3 +234,23 @@ connectionsEstablished / reconnectAttempts`——驱动 UI 健康指示与排障
   `deadAfterMs` 即判死重建;**对 v1 对端永不判死**(旧版不回 PONG),避免误杀。
 - 转发连接**不跨重连存活**(浏览器/WS 自动重试);懒建立:注册任意转发/
   端点后才占 `tunnel_port`。
+
+## 13. 统一无感连接入口(`LuciolaNode`)
+
+新接入的产品优先直接使用统一门面 `LuciolaNode`(而非手动拼接发现、网卡分类、
+信任库、地址簿、叠加 VPN 与 WAN 信令)。其默认策略(`NodeTransportPolicy::seamless()`
+/ `defaultSeamlessTransportPolicy()`)开箱即支持三层自动切换:
+
+1. **物理局域网(`LanDirect`)**:双栈广播发现 + Happy Eyeballs 直连;
+2. **叠加 VPN(`OverlayDirect`)**:自动识别 ZeroTier / Tailscale / WireGuard 网卡
+   (避开代理 fake-IP `198.18.0.0/15`),并在每次加密握手后自动交换叠加单播 IP,
+   即使组网不支持广播(如 Tailscale CGNAT 或 iOS `utun`)也能直连;
+3. **广域网自动唤醒(`WanHolePunched` / `WanRelay`)**:在存在本地 `Full` 信任设备时,
+   后台仅维持 **1 条** `/mailbox` 休眠 WebSocket;离网端发起 `send()` 时自动发送
+   Ed25519 签名 + AEAD 加密的 `POST /knock` 唤醒内网主机并建连,零配对时零外网流量,
+   未信任方的 knock 在解密前直接丢弃;回到局域网后自动无感升级回 `LanDirect`。
+
+Android 端直接使用 `AndroidLuciolaNode`:自动托管 `MulticastLock`、`AndroidNetworkGuard`
+(代理 TUN 自动绕行物理网卡,叠加 VPN 活跃时自动放行不劫持 `tun0`)与 `AndroidNetworkMonitor`。
+Rust 端直接调用 `luciola::node::LuciolaNode::start(...)`,iOS/Swift 端直接调用 UniFFI
+生成的 `LuciolaNode.start(config:listener:)`。

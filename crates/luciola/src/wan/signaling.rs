@@ -339,7 +339,7 @@ pub(crate) struct SignalParams<'a> {
 /// terminated TLS in the Python bridge), so this only showed up once the
 /// client itself could reach a deployed `wss://` Worker. If the embedding
 /// application already installed a provider, we keep theirs.
-fn ensure_tls_provider() {
+pub(crate) fn ensure_tls_provider() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {

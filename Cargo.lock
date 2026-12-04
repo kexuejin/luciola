@@ -717,7 +717,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
 name = "luciola"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "aes-gcm",
  "curve25519-dalek",
@@ -738,15 +738,17 @@ dependencies = [
  "socket2 0.5.10",
  "thiserror",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
+ "webpki-roots 0.26.11",
  "x25519-dalek",
  "zeroize",
 ]
 
 [[package]]
 name = "luciola-cli"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "clap",
  "luciola",
@@ -769,11 +771,11 @@ dependencies = [
 
 [[package]]
 name = "luciola-ip"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "luciola-net"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "luciola-ip",
  "luciola-proto",
@@ -784,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-node"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "luciola",
  "luciola-ip",
@@ -805,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-proto"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "rand 0.8.8",
  "serde",
@@ -815,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-signaling"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "clap",
  "ed25519-dalek",
@@ -832,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-transfer"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "luciola",
  "luciola-proto",
@@ -844,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-tunnel"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "luciola",
  "luciola-proto",
@@ -856,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-uniffi"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "luciola",
  "luciola-ip",

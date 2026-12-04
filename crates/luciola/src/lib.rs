@@ -8,6 +8,7 @@ pub use luciola_ip as ip;
 
 pub mod errors;
 pub mod link;
+pub mod node;
 pub mod pairing;
 pub mod ports;
 pub mod relay_crypto;

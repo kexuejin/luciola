@@ -6,7 +6,10 @@ import uniffi.luciola_uniffi.LogSink
 import uniffi.luciola_uniffi.classifyError
 import uniffi.luciola_uniffi.errorCodes
 import uniffi.luciola_uniffi.getDeviceMeta
+import uniffi.luciola_uniffi.hasActiveOverlayNic
 import uniffi.luciola_uniffi.localCandidateAddresses
+import uniffi.luciola_uniffi.overlayAddresses
+import uniffi.luciola_uniffi.overlayBroadcastAddresses
 import uniffi.luciola_uniffi.setLogSink
 import uniffi.luciola_uniffi.subnetBroadcastAddresses
 
@@ -19,6 +22,12 @@ fun luciolaDeviceMeta(): DeviceMeta = getDeviceMeta()
 fun luciolaLocalCandidates(): List<String> = runCatching { localCandidateAddresses() }.getOrElse { emptyList() }
 
 fun luciolaSubnetBroadcasts(): List<String> = runCatching { subnetBroadcastAddresses() }.getOrElse { emptyList() }
+
+fun luciolaOverlayAddresses(): List<String> = runCatching { overlayAddresses() }.getOrElse { emptyList() }
+
+fun luciolaOverlayBroadcasts(): List<String> = runCatching { overlayBroadcastAddresses() }.getOrElse { emptyList() }
+
+fun luciolaHasActiveOverlayNic(): Boolean = runCatching { hasActiveOverlayNic() }.getOrElse { false }
 
 /** Bridge engine tracing logs to the host: see uniffi `setLogSink` semantics. */
 fun luciolaSetLogSink(sink: LogSink?) = setLogSink(sink)
