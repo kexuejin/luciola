@@ -1704,4 +1704,100 @@ mod tests {
         server.shutdown().await;
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    #[tokio::test]
+    async fn connect_wan_with_unpinned_epoch_automatically_wakes_standby_mailbox() {
+        let server = start_server("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let endpoint = format!("ws://{}/ws", server.local_addr());
+
+        let home = generate_identity();
+        let phone = generate_identity();
+        let home_seed: [u8; 32] = home.seed.clone().try_into().unwrap();
+        let home_pk: [u8; 32] = home.public_key.clone().try_into().unwrap();
+        let phone_seed: [u8; 32] = phone.seed.clone().try_into().unwrap();
+        let phone_pk: [u8; 32] = phone.public_key.clone().try_into().unwrap();
+
+        let (mailbox, mut knocks) = luciola::wan::mailbox::MailboxHandle::spawn(
+            luciola::wan::mailbox::MailboxConfig {
+                signaling_endpoint: endpoint.clone(),
+                identity_seed: Zeroizing::new(home_seed),
+                my_public_key: home_pk,
+                proxy: Some(String::new()),
+            },
+            move |pk| *pk == phone_pk,
+        );
+        tokio::time::sleep(Duration::from_millis(120)).await;
+
+        let psk = luciola::wan::link::derive_wan_link_psk(&phone_seed, &home_pk).unwrap();
+        let room = derive_rendezvous_room_id_flexible(
+            &phone_pk,
+            &home_pk,
+            Some(&psk),
+            Some(current_epoch()),
+        );
+        let relay = RelayConfig {
+            allow_relay: true,
+            allow_wan_signaling: true,
+            relay_endpoints: Vec::new(),
+            connection_timeout_ms: 5_000,
+        };
+
+        // Home sits passively waiting for a knock; it does NOT know phone is dialing yet.
+        let ep_home = endpoint.clone();
+        let relay_home = relay.clone();
+        let home_task = tokio::spawn(async move {
+            let incoming = tokio::time::timeout(Duration::from_secs(5), knocks.recv())
+                .await
+                .expect("standby mailbox must receive automatic knock from connect_wan")
+                .expect("mailbox open");
+            let home_psk = luciola::wan::link::derive_wan_link_psk(&home_seed, &phone_pk).unwrap();
+            let mut stream = connect_wan(WanConfig {
+                signaling_endpoint: ep_home,
+                room: incoming.room,
+                epoch: incoming.epoch,
+                psk: Zeroizing::new(home_psk.to_vec()),
+                identity_seed: home_seed,
+                my_public_key: home_pk,
+                peer_public_key: phone_pk,
+                relay: relay_home,
+                enable_hole_punching: false,
+                punch_timeout: Duration::from_secs(5),
+                proxy: Some(String::new()),
+                ..WanConfig::default()
+            })
+            .await
+            .unwrap();
+            let mut buf = Vec::new();
+            stream.recv(&mut buf).await.unwrap();
+            buf
+        });
+
+        // Phone ONLY calls connect_wan with epoch = 0 (exact connectWanStream path).
+        let mut phone_stream = connect_wan(WanConfig {
+            signaling_endpoint: endpoint,
+            room,
+            epoch: 0,
+            psk: Zeroizing::new(psk.to_vec()),
+            identity_seed: phone_seed,
+            my_public_key: phone_pk,
+            peer_public_key: home_pk,
+            relay,
+            enable_hole_punching: false,
+            punch_timeout: Duration::from_secs(5),
+            proxy: Some(String::new()),
+            ..WanConfig::default()
+        })
+        .await
+        .expect("phone connect_wan must succeed via automatic wakeup");
+
+        phone_stream
+            .send(b"auto-knock-from-connect-wan")
+            .await
+            .unwrap();
+        let got = home_task.await.unwrap();
+        assert_eq!(got, b"auto-knock-from-connect-wan");
+
+        mailbox.shutdown().await;
+        server.shutdown().await;
+    }
 }

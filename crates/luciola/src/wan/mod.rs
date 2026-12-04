@@ -192,7 +192,7 @@ async fn open_signaling(
     config: &WanConfig,
     room: &str,
     epoch: u64,
-) -> Result<SignalingClient, WanError> {
+) -> Result<(SignalingClient, String), WanError> {
     let raw_list = pool::parse_endpoint_list(&config.signaling_endpoint);
     let ordered = if raw_list.len() > 1 {
         pool::deterministic_endpoint_order(&raw_list, room)
@@ -218,7 +218,7 @@ async fn open_signaling(
         })
         .await
         {
-            Ok(client) => return Ok(client),
+            Ok(client) => return Ok((client, endpoint.clone())),
             Err(err) => {
                 // Configuration errors are terminal; do not mask them by retrying.
                 if matches!(err, WanError::InvalidConfig(_)) {
@@ -321,7 +321,7 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
 
     // Validate and authenticate first: an invalid endpoint or missing PSK
     // must not cause a public STUN query (or any third-party contact).
-    let mut signal = open_signaling(&config, &room, epoch).await?;
+    let (mut signal, mut active_endpoint) = open_signaling(&config, &room, epoch).await?;
 
     // Room ids are derived from the epoch, so two peers on opposite sides of a
     // 10-minute boundary would wait in different rooms and never meet. When the
@@ -345,11 +345,41 @@ pub async fn connect_wan(config: WanConfig) -> Result<SecureStream, WanError> {
                 );
                 room = aligned;
                 epoch = server_epoch;
-                signal = open_signaling(&config, &room, epoch).await?;
+                let (realigned_signal, realigned_ep) =
+                    open_signaling(&config, &room, epoch).await?;
+                signal = realigned_signal;
+                active_endpoint = realigned_ep;
                 config.room = room.clone();
                 config.epoch = epoch;
             }
         }
+
+        // Best-effort blind wakeup knock on the server-aligned (room, epoch):
+        // if the peer is sitting on a standby `/mailbox` WebSocket (e.g. a home
+        // desktop while this phone is on cellular), it wakes immediately and
+        // joins the exact room we are already waiting in. Responders answering
+        // a knock pass `epoch: knock.epoch != 0` (`epoch_pinned == true`), so
+        // they never knock back. Older servers without `/knock` simply return
+        // 404 to this background task and normal rendezvous continues untouched.
+        let knock_ep = active_endpoint.clone();
+        let knock_seed = config.identity_seed;
+        let knock_my_pk = config.my_public_key;
+        let knock_peer_pk = config.peer_public_key;
+        let knock_room = room.clone();
+        let knock_proxy = config.proxy.clone();
+        tokio::spawn(async move {
+            let _ = mailbox::send_knock(
+                &knock_ep,
+                &knock_seed,
+                &knock_my_pk,
+                &knock_peer_pk,
+                &knock_room,
+                epoch,
+                Duration::from_secs(4),
+                knock_proxy.as_deref(),
+            )
+            .await;
+        });
     }
 
     if config.progressive && config.relay.allow_relay {
