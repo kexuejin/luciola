@@ -12,26 +12,33 @@ Entries are newest-first. Short hashes in parentheses are the commits that carry
 change, taken from the repository history; where one change needed several commits the
 primary one is cited.
 
-> **Release state (checked 2026-12-04, after the 0.17.0 publish).** All four
-> version homes are at **0.17.0**, and 0.17.0 is what the registries carry:
+> **Release state (checked 2026-12-04, after the 0.17.1 publish).** All four
+> version homes are at **0.17.1**:
 >
-> - **crates.io — 0.17.0 published and read back.** All eight workspace crates
->   (`luciola`, `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
->   `luciola-tunnel`, `luciola-signaling`, `luciola-cli`) are published at
->   `0.17.0` and verified via `scripts/verify-release-state.sh --deep`.
-> - **Maven Central — 0.17.0 published and read back.** `io.github.kexuejin:luciola`
->   (Android AAR + JVM + iOS klib) is live on Maven Central at `0.17.0`, built at
->   `4c4c974` from a clean tree. Embedded `jni/arm64-v8a/libluciola_uniffi.so`
->   sha256 `58b5ee237e04ebdad9dfa6cf8dad88dfd204ec4752cb959fef1e993d46f7b67e`.
-> - **iOS — `LuciolaUniFFI-0.17.0.zip`** (sha256
->   `385badc05b4eb0b8d69aed211311690cc0853c1a372da2b99837c1c2a5168556`, containing
+> - **crates.io — 0.17.1 published.** All eight workspace crates (`luciola`,
+>   `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
+>   `luciola-tunnel`, `luciola-signaling`, `luciola-cli`) are published at `0.17.1`.
+> - **Maven Central — 0.17.1 uploaded (`4760b264-1e2e-4e54-b66b-8cc34ea16398`).**
+>   Built at `8e7f422` from a clean tree. Embedded `jni/arm64-v8a/libluciola_uniffi.so`
+>   sha256 `c6b51e07996b50055efd91d5119fb6f3090640b4683690ca0664714435fa989a`.
+> - **iOS — `LuciolaUniFFI-0.17.1.zip`** (sha256
+>   `3a39e536a265b764ae33221b2cecaae2d76a02418a2c1f44965bfb46f5f0aff4`, containing
 >   both `LuciolaUniFFI.xcframework` and `luciola_uniffi.swift`) and
->   `LuciolaUniFFI-0.17.0.zip.sha256` are attached to tag `v0.17.0` and wired
+>   `LuciolaUniFFI-0.17.1.zip.sha256` are attached to tag `v0.17.1` and wired
 >   into root `Package.swift` for SwiftPM consumption.
-> - **Desktop native libraries — `v0.17.0`.** `libluciola_uniffi.dylib`,
+> - **Desktop native libraries — `v0.17.1`.** `libluciola_uniffi.dylib`,
 >   `libluciola_uniffi.so`, `luciola_uniffi.dll`, and the 3-line merged
 >   `SHA256SUMS` uploaded by `desktop-native-release.yml` and verified
 >   byte-for-byte by `scripts/verify-release-state.sh --deep`.
+
+## [0.17.1] - 2026-12-04
+
+### Added
+- Automatic best-effort aligned `POST /knock` inside `luciola::wan::connect_wan`
+  when called with `epoch == 0` (the standard initiator path used by mobile
+  `connectWanStream` and desktop dials). Standby peers holding `/mailbox` wake
+  and join the server-aligned room automatically with zero FFI signature
+  changes; responders pass `epoch: knock.epoch != 0` so they never knock back.
 
 ## [0.17.0] - 2026-12-04
 

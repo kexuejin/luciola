@@ -69,17 +69,17 @@ node server.js       # then open http://localhost:3000
 
 ## Quick Start
 
-> **Released 0.17.0 (2026-12-04).** All eight crates on crates.io, the KMP
-> artifacts on Maven Central (`io.github.kexuejin:luciola:0.17.0`), and the iOS
-> xcframework + three desktop native libraries on tag `v0.17.0`
-> (`LuciolaUniFFI-0.17.0.zip`, `libluciola_uniffi.{dylib,so}`,
-> `luciola_uniffi.dll`, `SHA256SUMS`) are live and verified via
-> `scripts/verify-release-state.sh --deep`. `0.17.0` adds overlay VPN NIC
-> intelligence (`ZeroTier` / `Tailscale` / `WireGuard`), the O(1) standby WAN
-> `/mailbox` + encrypted `/knock` wakeup protocol, and the unified
-> `LuciolaNode` / `AndroidLuciolaNode` + `AndroidNetworkGuard` entry points for
-> automatic `LAN -> Overlay -> WAN` connectivity. `@luciola/core` remains
-> source-only on npm. See [CHANGELOG.md](CHANGELOG.md) for earlier releases.
+> **Released 0.17.1 (2026-12-04).** All eight crates on crates.io, KMP
+> artifacts (`io.github.kexuejin:luciola:0.17.1`), and the iOS xcframework +
+> three desktop native libraries on tag `v0.17.1` (`LuciolaUniFFI-0.17.1.zip`,
+> `libluciola_uniffi.{dylib,so}`, `luciola_uniffi.dll`, `SHA256SUMS`) are live.
+> `0.17.1` adds automatic aligned `POST /knock` wakeup inside `connect_wan`
+> (so existing `connectWanStream` mobile callers wake standby `/mailbox` hosts
+> with zero shell changes); `0.17.0` added overlay VPN NIC intelligence
+> (`ZeroTier` / `Tailscale` / `WireGuard`), the O(1) standby WAN `/mailbox` +
+> encrypted `/knock` wakeup protocol, and the unified `LuciolaNode` /
+> `AndroidLuciolaNode` + `AndroidNetworkGuard` entry points. `@luciola/core`
+> remains source-only on npm. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ### Install
 
