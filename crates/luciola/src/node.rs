@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::{mpsc, watch, Notify, RwLock};
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 use zeroize::Zeroizing;
 
 use crate::engine::{DiscoveryConfig, DiscoveryEngine};
@@ -62,7 +62,7 @@ const TAG_STREAM_RST: u8 = 0x05;
 const TAG_STREAM_WINDOW: u8 = 0x06;
 const LAN_DIAL_BUDGET: Duration = Duration::from_millis(1_500);
 const OVERLAY_DIAL_BUDGET: Duration = Duration::from_millis(2_500);
-const WAN_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const WAN_CONNECT_TIMEOUT: Duration = Duration::from_secs(35);
 const OUTBOUND_QUEUE_CAP: usize = 64;
 const STREAM_MAX_CHUNK: usize = 256 * 1024;
 const STREAM_INITIAL_WINDOW: usize = 4 * 1024 * 1024;
@@ -1228,6 +1228,11 @@ impl LuciolaNode {
         else {
             return;
         };
+        info!(
+            peer = %knock.from_fingerprint,
+            epoch = knock.epoch,
+            "received standby mailbox wakeup knock; dialing WAN rendezvous"
+        );
         let cfg = WanConfig {
             signaling_endpoint: policy.wan.signaling_endpoint,
             room: knock.room,
@@ -1239,10 +1244,10 @@ impl LuciolaNode {
             relay: RelayConfig {
                 allow_wan_signaling: true,
                 allow_relay: policy.wan.allow_relay,
-                connection_timeout_ms: 15_000,
+                connection_timeout_ms: 25_000,
                 ..Default::default()
             },
-            punch_timeout: Duration::from_secs(8),
+            punch_timeout: Duration::from_secs(6),
             enable_hole_punching: policy.wan.enable_hole_punching,
             tcp_port: self.tcp_port,
             progressive: false,
@@ -1262,10 +1267,10 @@ impl LuciolaNode {
                     .await;
             }
             Ok(Err(e)) => {
-                debug!(peer = %knock.from_fingerprint, error = %e, "mailbox wakeup connect_wan failed");
+                warn!(peer = %knock.from_fingerprint, error = %e, "mailbox wakeup connect_wan failed");
             }
             Err(_) => {
-                debug!(peer = %knock.from_fingerprint, "mailbox wakeup connect_wan timed out");
+                warn!(peer = %knock.from_fingerprint, "mailbox wakeup connect_wan timed out");
             }
         }
     }
@@ -1295,14 +1300,14 @@ impl LuciolaNode {
             peer_pk,
             &room,
             epoch,
-            Duration::from_secs(6),
+            Duration::from_secs(8),
             wan.proxy.as_deref(),
         )
         .await
         {
             Ok(outcome) => outcome.server_epoch.unwrap_or(epoch),
             Err(e) => {
-                debug!(peer = %fingerprint, error = %e, "mailbox knock did not complete; proceeding with direct rendezvous");
+                warn!(peer = %fingerprint, error = %e, "mailbox knock did not complete; proceeding with direct rendezvous");
                 epoch
             }
         };
@@ -1328,10 +1333,10 @@ impl LuciolaNode {
             relay: RelayConfig {
                 allow_wan_signaling: true,
                 allow_relay: wan.allow_relay,
-                connection_timeout_ms: 15_000,
+                connection_timeout_ms: 25_000,
                 ..Default::default()
             },
-            punch_timeout: Duration::from_secs(8),
+            punch_timeout: Duration::from_secs(6),
             enable_hole_punching: wan.enable_hole_punching,
             tcp_port: self.tcp_port,
             progressive: false,

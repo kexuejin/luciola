@@ -200,3 +200,115 @@ async fn worker_health_reports_an_epoch_within_one_window() {
          realignment cannot help beyond ±1"
     );
 }
+
+/// Real Cloudflare Worker `/mailbox` + `/knock` + `LuciolaNode::open_stream` test.
+/// Skips unless `LUCIOLA_WAN_WORKER` is set.
+#[tokio::test]
+async fn luciola_node_mailbox_wakeup_and_open_stream_through_worker() {
+    let Some(endpoint) = worker_endpoint() else {
+        eprintln!("skip: set LUCIOLA_WAN_WORKER=wss://.../ws to run live mailbox+stream test");
+        return;
+    };
+
+    use luciola::node::{LuciolaNode, NodeConfig, NodeEvent, NodeTransportPolicy, NodeWanPolicy};
+    use luciola::trust::TrustLevel;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir_a = std::env::temp_dir().join(format!("luciola-live-a-{nonce}"));
+    let dir_b = std::env::temp_dir().join(format!("luciola-live-b-{nonce}"));
+    std::fs::create_dir_all(&dir_a).expect("dir a");
+    std::fs::create_dir_all(&dir_b).expect("dir b");
+
+    let wan_policy = NodeTransportPolicy {
+        enable_lan: false,
+        enable_overlay: false,
+        wan: NodeWanPolicy {
+            enabled: true,
+            signaling_endpoint: endpoint.clone(),
+            allow_relay: true,
+            enable_hole_punching: true,
+            proxy: None,
+        },
+    };
+
+    let (home, mut home_events) = LuciolaNode::start(NodeConfig {
+        product: "LuciolaTest".into(),
+        device_name: "HomeMac".into(),
+        data_dir: dir_a.clone(),
+        identity_seed: None,
+        discovery_port: 0,
+        tcp_port: 0,
+        transport: wan_policy.clone(),
+    })
+    .await
+    .expect("start home node");
+
+    let (phone, _phone_events) = LuciolaNode::start(NodeConfig {
+        product: "LuciolaTest".into(),
+        device_name: "RoamingPhone".into(),
+        data_dir: dir_b.clone(),
+        identity_seed: None,
+        discovery_port: 0,
+        tcp_port: 0,
+        transport: wan_policy,
+    })
+    .await
+    .expect("start phone node");
+
+    let home_id = home.identity().clone();
+    let phone_id = phone.identity().clone();
+    home.set_trust("RoamingPhone", &phone_id.public_key, TrustLevel::Full)
+        .await
+        .expect("home trusts phone");
+    phone
+        .set_trust("HomeMac", &home_id.public_key, TrustLevel::Full)
+        .await
+        .expect("phone trusts home");
+
+    // Allow home's standby /mailbox WebSocket to finish connecting to the real Worker.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    let accept_task = tokio::spawn(async move {
+        while let Some(ev) = home_events.recv().await {
+            if let NodeEvent::StreamOpened(mut stream) = ev {
+                let mut buf = [0u8; 32];
+                let n = stream.read(&mut buf).await.expect("home read");
+                stream.write_all(&buf[..n]).await.expect("home echo");
+                stream.shutdown().await.expect("home shutdown");
+                return (stream.route(), buf[..n].to_vec());
+            }
+        }
+        panic!("home event stream ended without StreamOpened");
+    });
+
+    let mut client = phone
+        .open_stream(&home_id.fingerprint, "firefly-wire")
+        .await
+        .expect("phone open_stream over real Worker");
+    eprintln!(
+        "LIVE WORKER STREAM OPENED! route={:?} label={}",
+        client.route(),
+        client.label()
+    );
+    client.write_all(b"hello-real-wan").await.expect("write");
+    client.shutdown().await.expect("shutdown");
+    let mut echoed = Vec::new();
+    client.read_to_end(&mut echoed).await.expect("read echo");
+    assert_eq!(echoed, b"hello-real-wan");
+
+    let (home_route, got) = tokio::time::timeout(Duration::from_secs(15), accept_task)
+        .await
+        .expect("home accept timeout")
+        .expect("home task");
+    assert_eq!(got, b"hello-real-wan");
+    eprintln!("LIVE WORKER ROUNDTRIP OK! home_route={home_route:?}");
+
+    home.shutdown().await;
+    phone.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir_a);
+    let _ = std::fs::remove_dir_all(&dir_b);
+}

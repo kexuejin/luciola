@@ -570,7 +570,7 @@ async fn run_mailbox_loop(
                 if let Some(se) = reported_epoch {
                     server_epoch_hint = Some(se);
                 }
-                tracing::debug!(owner = %owner_hex, "standby WAN mailbox connected");
+                tracing::info!(owner = %owner_hex, "standby WAN mailbox connected");
 
                 let (mut sink, mut stream) = ws.split();
                 let mut wake_det = SleepWakeDetector::new();
@@ -670,7 +670,7 @@ async fn run_mailbox_loop(
                 }
             }
             Err(e) => {
-                tracing::debug!(error = %e, backoff_secs = backoff.as_secs(), "standby mailbox connect failed");
+                tracing::warn!(error = %e, backoff_secs = backoff.as_secs(), "standby mailbox connect failed");
             }
         }
 
