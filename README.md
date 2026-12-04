@@ -69,32 +69,17 @@ node server.js       # then open http://localhost:3000
 
 ## Quick Start
 
-> **Released 0.16.0 (2026-12-02).** All eight crates are on crates.io at `0.16.0`,
-> and the iOS xcframework plus the three desktop native libraries are attached to
-> tag `v0.16.0` (`LuciolaUniFFI-0.16.0.zip`, `libluciola_uniffi.{dylib,so}`,
-> `luciola_uniffi.dll`, `SHA256SUMS`, read back from the release page).
-> `0.16.0` adds the identity-derived WAN link secret: `derive_wan_link_psk`
-> turns the two pinned Ed25519 keys into the rendezvous PSK, so a trusted pair
-> needs no invite transfer. `0.15.0` added the self-hosted Rust signalling/relay server
-> `luciola-signaling`, wire-compatible with the Cloudflare Worker; a
-> `luciola-cli doctor` one-command environment diagnostic; a `cargo-fuzz` suite
-> over the protocol parsers; and UniFFI/Node alignment on `WanConfig.proxy`,
-> `ConfirmationCodeChallenge` and `ReplayGuard`, with `connectWanStream` /
-> `createWanDuplex` on the Node side. The `0.14.0` line under it (no public API
-> removed) added the replay guard, six-character confirmation codes, four-state
-> link health, WAN edge DNS filtering plus endpoint-pool racing, and sleep/wake
-> detection. An API change regenerates the bindings: a stale binding against a
-> new native library fails on the embedded metadata checksum. See
-> [CHANGELOG.md](CHANGELOG.md) §0.15.0 and
-> [docs/UPGRADING.md](docs/UPGRADING.md) §0.13.x for the last shape change.
->
-> **Maven Central still serves `0.11.0`, and cannot serve anything new until
-> 2027-01-01**: every upload since `0.12.0` was accepted by the Portal and then
-> blocked by the organization's monthly release-size quota, whose reset the API
-> reports as 2027-01-01. For Kotlin/JVM in the meantime, publish locally
-> (`scripts/publish-maven-local.sh`, which produces `0.15.0`) and use
-> `mavenLocal()` in a throwaway verification project, or stay on the published
-> `0.11.0`. `@luciola/core` is still source-only on npm.
+> **Released 0.17.0 (2026-12-04).** All eight crates on crates.io, the KMP
+> artifacts on Maven Central (`io.github.kexuejin:luciola:0.17.0`), and the iOS
+> xcframework + three desktop native libraries on tag `v0.17.0`
+> (`LuciolaUniFFI-0.17.0.zip`, `libluciola_uniffi.{dylib,so}`,
+> `luciola_uniffi.dll`, `SHA256SUMS`) are live and verified via
+> `scripts/verify-release-state.sh --deep`. `0.17.0` adds overlay VPN NIC
+> intelligence (`ZeroTier` / `Tailscale` / `WireGuard`), the O(1) standby WAN
+> `/mailbox` + encrypted `/knock` wakeup protocol, and the unified
+> `LuciolaNode` / `AndroidLuciolaNode` + `AndroidNetworkGuard` entry points for
+> automatic `LAN -> Overlay -> WAN` connectivity. `@luciola/core` remains
+> source-only on npm. See [CHANGELOG.md](CHANGELOG.md) for earlier releases.
 
 ### Install
 

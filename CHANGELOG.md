@@ -12,29 +12,47 @@ Entries are newest-first. Short hashes in parentheses are the commits that carry
 change, taken from the repository history; where one change needed several commits the
 primary one is cited.
 
-> **Release state (checked 2026-12-02, after the 0.16.0 publish).** All four
-> version homes are at **0.16.0**, and 0.16.0 is what the registries carry:
+> **Release state (checked 2026-12-04, after the 0.17.0 publish).** All four
+> version homes are at **0.17.0**, and 0.17.0 is what the registries carry:
 >
-> - **crates.io — 0.16.0 published and read back.** All eight workspace crates
+> - **crates.io — 0.17.0 published and read back.** All eight workspace crates
 >   (`luciola`, `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
 >   `luciola-tunnel`, `luciola-signaling`, `luciola-cli`) are published at
->   `0.16.0` and verified via `scripts/verify-release-state.sh --deep`.
-> - **mavenLocal — 0.16.0.** Built at `a86ae39` and published by
->   `scripts/publish-maven-local.sh` from a clean tree. Embedded
->   `jni/arm64-v8a/libluciola_uniffi.so` sha256
->   `e2665150379c704ffc5b3f4693e49db275ff6e1c6e8cb1cc39f30fc6414a34e6`. Local dev
->   only — never add `mavenLocal()` to a consumer.
-> - **Maven Central — still 0.11.0, blocked until 2027-01-01** by the
->   organization release-size quota. A `GitHubPackages` repository target and
->   `scripts/publish-github-packages.sh` are now available as an opt-in mirror.
-> - **iOS — `LuciolaUniFFI-0.16.0.zip`** (sha256
->   `89c0524e26a711ec2563c1a0b04ac05c4c60fea4b72e31f40ad021b47fe725ee`) and
->   `LuciolaUniFFI-0.16.0.zip.sha256` are attached to tag `v0.16.0` and wired
+>   `0.17.0` and verified via `scripts/verify-release-state.sh --deep`.
+> - **Maven Central — 0.17.0 published and read back.** `io.github.kexuejin:luciola`
+>   (Android AAR + JVM + iOS klib) is live on Maven Central at `0.17.0`, built at
+>   `4c4c974` from a clean tree. Embedded `jni/arm64-v8a/libluciola_uniffi.so`
+>   sha256 `58b5ee237e04ebdad9dfa6cf8dad88dfd204ec4752cb959fef1e993d46f7b67e`.
+> - **iOS — `LuciolaUniFFI-0.17.0.zip`** (sha256
+>   `385badc05b4eb0b8d69aed211311690cc0853c1a372da2b99837c1c2a5168556`, containing
+>   both `LuciolaUniFFI.xcframework` and `luciola_uniffi.swift`) and
+>   `LuciolaUniFFI-0.17.0.zip.sha256` are attached to tag `v0.17.0` and wired
 >   into root `Package.swift` for SwiftPM consumption.
-> - **Desktop native libraries — `v0.16.0`.** `libluciola_uniffi.dylib`,
+> - **Desktop native libraries — `v0.17.0`.** `libluciola_uniffi.dylib`,
 >   `libluciola_uniffi.so`, `luciola_uniffi.dll`, and the 3-line merged
 >   `SHA256SUMS` uploaded by `desktop-native-release.yml` and verified
 >   byte-for-byte by `scripts/verify-release-state.sh --deep`.
+
+## [0.17.0] - 2026-12-04
+
+### Added
+- `luciola-net`: overlay VPN interface intelligence (`collect_overlay_addresses`,
+  `overlay_broadcast_addresses`, `has_active_overlay_interface`) recognizing
+  ZeroTier (`feth*`/`zt*`/`tun*`/`utun*`), Tailscale, and WireGuard while
+  vetoing proxy fake-IP TUNs (`198.18.0.0/15`) and `/32` relays.
+- Standby WAN wakeup protocol (`/mailbox` WebSocket + Ed25519-authenticated
+  `POST /knock`) in both the Cloudflare Worker signaling server (reusing the
+  `RENDEZVOUS` Durable Object) and the standalone Rust `luciola-signaling`
+  server, plus client-side `luciola::wan::mailbox` with X25519 + HKDF +
+  AES-256-GCM blind knocks and pre-decrypt local trust filtering.
+- `luciola::node::LuciolaNode`: unified zero-boilerplate peer connectivity
+  facade with dual-channel address book (`lan_addrs` / `overlay_addrs`),
+  automatic three-tier failover (`LAN -> Overlay -> WAN Knock+Connect`),
+  single-flight dialing with deterministic dual-dial tie-breaking, and
+  automatic route upgrades back to `LanDirect`.
+- UniFFI & KMP surface: exported `LuciolaNode` and overlay NIC helpers in
+  `luciola-uniffi`, added overlay-aware `AndroidNetworkGuard` and
+  `AndroidLuciolaNode` in `luciola-kmp`, and regenerated KMP + Swift bindings.
 
 ## [0.16.0] - 2026-12-02
 
