@@ -421,7 +421,7 @@ impl SignalingClient {
             .into_client_request()
             .map_err(|e| WanError::Signaling(format!("signalling url: {e}")))?;
         let (host, port) = proxy::uri_authority(request.uri())?;
-        let selected = proxy::resolve_proxy(request.uri(), p.proxy, |key| std::env::var(key).ok())?;
+        let selected = proxy::resolve_runtime_proxy(request.uri(), p.proxy)?;
         if let Some(chosen) = &selected {
             // Never log proxy credentials.
             tracing::debug!(

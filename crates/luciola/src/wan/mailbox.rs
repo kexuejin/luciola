@@ -290,7 +290,7 @@ async fn post_knock_once(
         req.body.len(),
         req.body
     );
-    let selected = proxy::resolve_proxy(&uri, req.proxy_override, |k| std::env::var(k).ok())?;
+    let selected = proxy::resolve_runtime_proxy(&uri, req.proxy_override)?;
 
     let raw_resp = tokio::time::timeout(req.timeout, async {
         let tcp = proxy::open_socket(selected.as_ref(), &host, port).await?;
@@ -698,7 +698,7 @@ async fn connect_mailbox_ws(
         .into_client_request()
         .map_err(|e| WanError::Signaling(format!("mailbox url: {e}")))?;
     let (host, port) = proxy::uri_authority(&uri)?;
-    let selected = proxy::resolve_proxy(&uri, proxy_override, |k| std::env::var(k).ok())?;
+    let selected = proxy::resolve_runtime_proxy(&uri, proxy_override)?;
     if uri.scheme_str() == Some("wss") {
         ensure_tls_provider();
     }

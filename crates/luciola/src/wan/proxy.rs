@@ -248,6 +248,132 @@ where
     Ok(None)
 }
 
+/// Runtime proxy resolution: honours explicit overrides and environment
+/// variables first, then falls back to macOS system proxy settings (`scutil --proxy`)
+/// so GUI desktop apps launched from Finder/Dock work without shell env vars.
+pub(super) fn resolve_runtime_proxy(
+    uri: &Uri,
+    explicit: Option<&str>,
+) -> Result<Option<ProxyTarget>, WanError> {
+    if let Some(target) = resolve_proxy(uri, explicit, |k| std::env::var(k).ok())? {
+        return Ok(Some(target));
+    }
+    if explicit.is_some() {
+        return Ok(None);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let (host, port) = uri_authority(uri)?;
+        if is_loopback(&host) {
+            return Ok(None);
+        }
+        if no_proxy_matches(
+            &std::env::var("NO_PROXY")
+                .or_else(|_| std::env::var("no_proxy"))
+                .unwrap_or_default(),
+            &host,
+            port,
+        ) {
+            return Ok(None);
+        }
+        let is_https = matches!(uri.scheme_str(), Some("wss" | "https"));
+        if let Some(target) = macos_system_proxy(is_https, &host, port) {
+            return Ok(Some(target));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_system_proxy(is_https: bool, host: &str, port: u16) -> Option<ProxyTarget> {
+    let output = std::process::Command::new("scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_scutil_proxy(&text, is_https, host, port)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_scutil_proxy(output: &str, is_https: bool, host: &str, port: u16) -> Option<ProxyTarget> {
+    let mut http_enable = false;
+    let mut http_host: Option<String> = None;
+    let mut http_port: Option<u16> = None;
+    let mut https_enable = false;
+    let mut https_host: Option<String> = None;
+    let mut https_port: Option<u16> = None;
+    let mut exceptions = Vec::new();
+    let mut in_exceptions = false;
+
+    for raw_line in output.lines() {
+        let line = raw_line.trim();
+        if in_exceptions {
+            if line == "}" {
+                in_exceptions = false;
+                continue;
+            }
+            if let Some((_, val)) = line.split_once(':') {
+                let entry = val.trim();
+                if !entry.is_empty() {
+                    exceptions.push(entry.to_string());
+                }
+            }
+            continue;
+        }
+        if line.starts_with("ExceptionsList") && line.contains("<array>") {
+            in_exceptions = true;
+            continue;
+        }
+        let Some((k, v)) = line.split_once(':') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        match key {
+            "HTTPEnable" => http_enable = val == "1",
+            "HTTPProxy" if !val.is_empty() => http_host = Some(val.to_string()),
+            "HTTPPort" => http_port = val.parse().ok(),
+            "HTTPSEnable" => https_enable = val == "1",
+            "HTTPSProxy" if !val.is_empty() => https_host = Some(val.to_string()),
+            "HTTPSPort" => https_port = val.parse().ok(),
+            _ => {}
+        }
+    }
+
+    if exceptions.iter().any(|e| {
+        let pattern = e.trim_start_matches('*');
+        if pattern.is_empty() {
+            return false;
+        }
+        no_proxy_entry_matches(pattern, host, port)
+            || (e.ends_with(".*")
+                && host
+                    .to_ascii_lowercase()
+                    .starts_with(&e.trim_end_matches('*').to_ascii_lowercase()))
+    }) {
+        return None;
+    }
+
+    let (enabled, p_host, p_port) = if is_https {
+        (https_enable, https_host, https_port)
+    } else {
+        (http_enable, http_host, http_port)
+    };
+    if !enabled {
+        return None;
+    }
+    let proxy_host = p_host?;
+    let proxy_port = p_port.filter(|&p| p > 0)?;
+    Some(ProxyTarget {
+        host: strip_brackets(&proxy_host).to_string(),
+        port: proxy_port,
+        credentials: None,
+    })
+}
+
 /// Minimal RFC 4648 base64 encoder for HTTP Basic credentials. Keeping this
 /// local avoids pulling a whole new dependency into the core crate for one
 /// header.
@@ -511,5 +637,31 @@ mod tests {
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foob"), "Zm9vYg==");
         assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
+    }
+
+    #[test]
+    fn scutil_proxy_parses_https_and_exceptions() {
+        let sample = r#"
+<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.local
+    1 : 192.168.*
+    2 : *example.cn
+  }
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7890
+  HTTPSProxy : 127.0.0.1
+}
+"#;
+        let p = parse_scutil_proxy(sample, true, "luciola-signaling.kexuejin.workers.dev", 443)
+            .expect("should parse HTTPS proxy");
+        assert_eq!(p.host, "127.0.0.1");
+        assert_eq!(p.port, 7890);
+        assert!(parse_scutil_proxy(sample, true, "192.168.2.1", 443).is_none());
+        assert!(parse_scutil_proxy(sample, true, "foo.local", 443).is_none());
+        assert!(parse_scutil_proxy(sample, true, "api.example.cn", 443).is_none());
     }
 }
