@@ -271,6 +271,9 @@ impl Drop for MuxStream {
         if self.dead.load(Ordering::SeqCst) || bidirectional_done || self.got_close {
             return;
         }
+        // 同 MuxDatagram::drop：回收本端条目，否则先拆的一方只能等对端 CLOSE，
+        // 而对端收到本端 CLOSE 后会抑制自己的 Drop —— 条目泄漏到 max_channels。
+        remove_entry(&self.inner, self.ch_id, &self.dead, None);
         let close = encode_frame(T_CLOSE, self.ch_id, &[CloseReason::NORMAL]);
         if self.inner.ctrl_tx.try_send(close.clone()).is_err() {
             debug!("queue full for ch {} drop-CLOSE, deferring", self.ch_id);
@@ -398,6 +401,11 @@ impl Drop for MuxDatagram {
         if self.dead.load(Ordering::SeqCst) {
             return;
         }
+        // 先回收本端条目再发 CLOSE。只发帧不回收时，本端条目要等对端 CLOSE 才走，
+        // 而对端收到本端 CLOSE 后 dead 已置位、它的 Drop 直接返回、永不回帧 ——
+        // "先拆的一方"因此永久占着 max_channels 名额，重复开拆几十轮后新通道被
+        // OPEN_ACK(3) 拒绝（macOS/Windows 并行测试可复现）。
+        remove_entry(&self.inner, self.ch_id, &self.dead, None);
         let close = encode_frame(T_CLOSE, self.ch_id, &[CloseReason::NORMAL]);
         if self.inner.ctrl_tx.try_send(close.clone()).is_err() {
             self.inner.defer_ctrl(close);

@@ -990,3 +990,67 @@ async fn datagram_send_teardown_stress_repeated_channels() {
     .await
     .expect("test timed out");
 }
+
+/// 单向拆除后**双方**的条目都必须回收。先拆的一方若只发 CLOSE 而不回收本端条目，
+/// 另一方收到 CLOSE 后 dead 已置位、自己的 Drop 不再回帧 —— 先拆方的条目就永久
+/// 占着一个 max_channels 名额，重复开拆几十轮后新通道被 OPEN_ACK(3) 拒绝。
+/// 两个方向各验一次：抓的是"先拆方泄漏"，不靠几十轮去撞上限。
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn drop_close_reclaims_the_entry_on_both_sides() {
+    async fn wait_drained(i: &MuxSession, r: &MuxSession, what: &str) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let (io, ro) = (i.stats().channels_open, r.stats().channels_open);
+            if io == 0 && ro == 0 {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{what}: entries not reclaimed after 3s (initiator={io}, responder={ro})"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    tokio::time::timeout(Duration::from_secs(20), async {
+        for initiator_closes in [true, false] {
+            let (i, r) = mux_pair_cfg(v2_cfg()).await;
+            let r = Arc::new(r);
+
+            let (handoff_tx, handoff_rx) = tokio::sync::oneshot::channel();
+            let holder = tokio::spawn({
+                let r = Arc::clone(&r);
+                async move {
+                    let ch = r
+                        .accept_open()
+                        .await
+                        .expect("accept")
+                        .grant_datagram()
+                        .await
+                        .expect("grant");
+                    let _ = handoff_tx.send(ch);
+                    std::future::pending::<()>().await;
+                }
+            });
+
+            let ch = i.open_datagram(target(1)).await.expect("open_datagram");
+            let rch = handoff_rx.await.expect("responder channel");
+            assert_eq!(i.stats().channels_open, 1, "baseline (initiator)");
+            assert_eq!(r.stats().channels_open, 1, "baseline (responder)");
+
+            if initiator_closes {
+                drop(ch);
+                wait_drained(&i, &r, "initiator closed first").await;
+                drop(rch);
+            } else {
+                drop(rch);
+                wait_drained(&i, &r, "responder closed first").await;
+                drop(ch);
+            }
+            wait_drained(&i, &r, "after both sides closed").await;
+            holder.abort();
+        }
+    })
+    .await
+    .expect("test timed out");
+}
