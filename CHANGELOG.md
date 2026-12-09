@@ -12,8 +12,21 @@ Entries are newest-first. Short hashes in parentheses are the commits that carry
 change, taken from the repository history; where one change needed several commits the
 primary one is cited.
 
-> **Release state (checked 2026-12-04, after the 0.17.1 publish).** All four
-> version homes are at **0.17.1**:
+> **Release state (0.18.1).** All four version homes are at **0.18.1**:
+>
+> - **crates.io — 0.18.1 published.** All eight workspace crates.
+> - **GitHub Pages Maven — 0.18.1 published** at
+>   `https://kexuejin.github.io/maven-repo` (Android AAR, JVM jar, both iOS klibs,
+>   each with checksum and signature sidecars). This is the current KMP channel:
+>   Maven Central stays at 0.17.1 until its monthly release-size quota resets on
+>   2027-01-01.
+> - **iOS — `LuciolaUniFFI-0.18.1.zip`** attached to tag `v0.18.1` and wired into
+>   root `Package.swift`; this is the first archive since 0.17.1, and the first one
+>   that carries the `NodeStream` symbols the committed Swift bindings call.
+> - **Desktop native libraries — `v0.18.1`**, uploaded by `desktop-native-release.yml`.
+>
+> `./scripts/verify-release-state.sh --deep` re-proves every channel from the
+> outside. The 0.17.1 block is kept for history:
 >
 > - **crates.io — 0.17.1 published.** All eight workspace crates (`luciola`,
 >   `luciola-ip`, `luciola-proto`, `luciola-net`, `luciola-transfer`,
@@ -30,6 +43,44 @@ primary one is cited.
 >   `libluciola_uniffi.so`, `luciola_uniffi.dll`, and the 3-line merged
 >   `SHA256SUMS` uploaded by `desktop-native-release.yml` and verified
 >   byte-for-byte by `scripts/verify-release-state.sh --deep`.
+
+## [0.18.1] - 2026-12-10
+
+### Added
+- Public **GitHub Pages static Maven repository** at `https://kexuejin.github.io/maven-repo`
+  (backed by `kexuejin/maven-repo`), serving the Android AAR, JVM jar and both iOS klibs
+  with `.md5/.sha1/.sha256/.sha512` plus optional GPG sidecars — no token, no upload quota,
+  so a KMP release no longer waits on Maven Central's monthly release-size limit.
+  `scripts/publish-maven-pages.sh` publishes and then polls until the CDN actually serves
+  the version, because a successful push is not a publication (6f0a143, 619fe9b).
+- `scripts/package-swift-xcframework.sh`: produces the SwiftPM binary-target archive
+  `LuciolaUniFFI-<version>.zip` and its `.sha256` from `bindings/luciola-swift`, and can
+  write the checksum into `Package.swift` in the same run, so the archive and the pin
+  cannot drift apart (996625f).
+
+### Changed
+- `[profile.release]` now builds with `opt-level = "s"`, `codegen-units = 1` and
+  `strip = "symbols"`, keeping the FFI libraries inside Maven Central's monthly size quota
+  and the Pages site limit. Workspace-wide `lto` stays off deliberately: with
+  `crate-type = ["lib", "staticlib"]` Cargo embeds LLVM bitcode into every object inside
+  `libluciola_uniffi.a`, which doubled the iOS klib (62 MB to 130 MB) (6f0a143).
+
+### Fixed
+- **Tunnel channels leaked on close.** `MuxStream::drop` / `MuxDatagram::drop` sent
+  `T_CLOSE` but left their table entry for the peer's CLOSE to remove; the peer sets
+  `dead` on receipt and suppresses its own CLOSE, so the side that closed first held the
+  entry forever. Each close consumed one of `max_channels` (default 32), and the next
+  `open_datagram` was rejected with `OPEN_ACK(3)`. This is what made
+  `datagram_send_teardown_stress_repeated_channels` fail under load on Linux and Windows
+  and on an idle local machine — a real defect, not a flake (3ed5cdf).
+- `scripts/verify-release-state.sh` HEAD-probes every published Pages payload (root
+  module, AAR, JVM jar, iOS klibs) instead of trusting `maven-metadata.xml`, and
+  `--deep` compares the small ones against their `.sha256` sidecars. A reverse self-test
+  proves "metadata lists it, payload 404s" is a `FAIL` (90757e2).
+- Release assets are now produced by the packaging script rather than by hand, which is
+  why `v0.18.0` shipped without an iOS archive at all: its `Package.swift` still pinned
+  the 0.17.1 zip, whose static library lacks the 23 `NodeStream`/`NodeEvent` symbols the
+  committed Swift bindings call, so `swift build` could not link (996625f).
 
 ## [0.17.1] - 2026-12-04
 

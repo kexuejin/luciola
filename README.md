@@ -69,17 +69,17 @@ node server.js       # then open http://localhost:3000
 
 ## Quick Start
 
-> **Released 0.17.1 (2026-12-04).** All eight crates on crates.io, KMP
-> artifacts (`io.github.kexuejin:luciola:0.17.1`), and the iOS xcframework +
-> three desktop native libraries on tag `v0.17.1` (`LuciolaUniFFI-0.17.1.zip`,
-> `libluciola_uniffi.{dylib,so}`, `luciola_uniffi.dll`, `SHA256SUMS`) are live.
-> `0.17.1` adds automatic aligned `POST /knock` wakeup inside `connect_wan`
-> (so existing `connectWanStream` mobile callers wake standby `/mailbox` hosts
-> with zero shell changes); `0.17.0` added overlay VPN NIC intelligence
-> (`ZeroTier` / `Tailscale` / `WireGuard`), the O(1) standby WAN `/mailbox` +
-> encrypted `/knock` wakeup protocol, and the unified `LuciolaNode` /
-> `AndroidLuciolaNode` + `AndroidNetworkGuard` entry points. `@luciola/core`
-> remains source-only on npm. See [CHANGELOG.md](CHANGELOG.md) for details.
+> **Released 0.18.1 (2026-12-10).** All eight crates on crates.io, KMP artifacts
+> (`io.github.kexuejin:luciola:0.18.1`) at the public GitHub Pages Maven repository
+> — Maven Central stays at 0.17.1 until its monthly release-size quota resets on
+> 2027-01-01 — and the iOS archive + three desktop native libraries on tag
+> `v0.18.1` (`LuciolaUniFFI-0.18.1.zip`, `libluciola_uniffi.{dylib,so}`,
+> `luciola_uniffi.dll`, `SHA256SUMS`) are live. `0.18.1` fixes a tunnel channel
+> leak that rejected new streams once ~32 channels had been opened and closed, ships
+> the KMP artifacts through Pages with no upload quota, and adds the packaging script
+> that produces the SwiftPM archive and its checksum from the same run.
+> `@luciola/core` remains source-only on npm. See [CHANGELOG.md](CHANGELOG.md) for
+> details.
 
 ### Install
 
@@ -87,7 +87,7 @@ node server.js       # then open http://localhost:3000
 // Gradle — KMP (Android / JVM / iOS). Never add mavenLocal() here:
 // a stale local build silently shadows the published artifact (AGENTS.md §3).
 // Official Maven Central stays first (up to 0.17.1); the public GitHub Pages
-// static Maven repo (no token required) serves newer releases such as 0.18.0
+// static Maven repo (no token required) serves newer releases such as 0.18.1
 // whenever Maven Central's monthly release-size quota is exhausted.
 repositories {
     google()
@@ -96,15 +96,15 @@ repositories {
         content { includeGroup("io.github.kexuejin") }
     }
 }
-implementation("io.github.kexuejin:luciola:0.18.0") // root coordinate; the android variant resolves to the luciola-android AAR (ships the arm64 .so)
+implementation("io.github.kexuejin:luciola:0.18.1") // root coordinate; the android variant resolves to the luciola-android AAR (ships the arm64 .so)
 ```
 
 ```toml
-# Rust — crates.io (all eight crates at 0.18.0)
-luciola = "0.18.0"           # engine, secure channels, trust primitives
-luciola-tunnel = "0.18.0"    # mux v2 forwarding (the tunnel section below)
-luciola-signaling = "0.18.0" # self-hosted signalling + blind relay server
-# CLI: cargo install luciola-cli --version 0.18.0
+# Rust — crates.io (all eight crates at 0.18.1)
+luciola = "0.18.1"           # engine, secure channels, trust primitives
+luciola-tunnel = "0.18.1"    # mux v2 forwarding (the tunnel section below)
+luciola-signaling = "0.18.1" # self-hosted signalling + blind relay server
+# CLI: cargo install luciola-cli --version 0.18.1
 ```
 
 - **Node.js** — `@luciola/core` is not on npm; build `bindings/luciola-node` from source (see [Node.js](#nodejs--electron)).

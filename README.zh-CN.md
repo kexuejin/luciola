@@ -75,7 +75,7 @@ node server.js       # 然后打开 http://localhost:3000
 // Gradle —— KMP(Android / JVM / iOS)。不要写 mavenLocal():
 // 陈旧的本地构建会静默遮蔽线上版本(AGENTS.md §3 的老坑)。
 // 官方 Maven Central 保持在最前(当前最高 0.17.1);公开 GitHub Pages 静态 Maven 仓
-// 免登录、无配额限制,承接 0.18.0 等受 Central 月度配额阻塞的版本。
+// 免登录、无配额限制,承接 0.18.1 等受 Central 月度配额阻塞的版本。
 repositories {
     google()
     mavenCentral()
@@ -83,15 +83,15 @@ repositories {
         content { includeGroup("io.github.kexuejin") }
     }
 }
-implementation("io.github.kexuejin:luciola:0.18.0") // AAR 内嵌 arm64 .so;JVM/iOS 变体同坐标
+implementation("io.github.kexuejin:luciola:0.18.1") // AAR 内嵌 arm64 .so;JVM/iOS 变体同坐标
 ```
 
 ```toml
-# Rust —— crates.io(八个 crate 均为 0.18.0)
-luciola = "0.18.0"           # 引擎、安全信道、信任原语
-luciola-tunnel = "0.18.0"    # mux v2 转发(见下文隧道小节)
-luciola-signaling = "0.18.0" # 自托管信令 + 盲中继服务端
-# CLI:cargo install luciola-cli --version 0.18.0
+# Rust —— crates.io(八个 crate 均为 0.18.1)
+luciola = "0.18.1"           # 引擎、安全信道、信任原语
+luciola-tunnel = "0.18.1"    # mux v2 转发(见下文隧道小节)
+luciola-signaling = "0.18.1" # 自托管信令 + 盲中继服务端
+# CLI:cargo install luciola-cli --version 0.18.1
 ```
 
 - **Node.js** —— `@luciola/core` 未发布 npm;请从源码构建 `bindings/luciola-node`(见 [Node.js](#nodejs--electron))。
