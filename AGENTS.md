@@ -260,6 +260,10 @@ shell rather than the API they should target.
    no-auth static Maven repo at `https://kexuejin.github.io/maven-repo`, backed
    by `kexuejin/maven-repo`, unaffected by Maven Central's monthly release-size
    quota), and `scripts/publish-central.sh` for Maven Central milestone syncs;
+   `scripts/package-swift-xcframework.sh` builds the SwiftPM binary-target archive
+   (`LuciolaUniFFI-<version>.zip` plus its `.sha256`, staged with the generated
+   Swift bindings at the archive root) from `bindings/luciola-swift`; put the printed
+   checksum into `Package.swift` **before** committing and tagging.
    use `scripts/publish-maven-local.sh` for local consumers. Those scripts
    refuse to start on a dirty tree (`LUCIOLA_ALLOW_DIRTY_PUBLISH=1` overrides):
    an AAR built from uncommitted sources cannot be traced to a commit, and the
@@ -290,6 +294,14 @@ shell rather than the API they should target.
    payload (module, AAR, JVM jar, and the iOS klibs) and `--deep` compares the small
    ones against their `.sha256` sidecars; the reverse self-test drops exactly the
    AAR fixture and requires a `FAIL`, so "metadata present" can no longer print `OK`.
+
+   **The SwiftPM archive is a release artifact, not a build leftover.** SwiftPM
+   fetches `LuciolaUniFFI-<version>.zip` from the release and verifies the sha256
+   recorded in `Package.swift`, so the archive and that checksum have to be produced
+   by the same run — re-zipping after publishing silently breaks every consumer.
+   v0.18.0 shipped no archive at all: `Package.swift` still pinned 0.17.1, whose
+   `libluciola_uniffi.a` lacks the 23 NodeStream/NodeEvent symbols the committed
+   Swift bindings call, so `swift build` could not link.
 
    **Release assets are a state, not a side effect.** `v0.11.0`–`v0.13.0` claimed
    desktop native libraries in the workflow but had none on the page: three matrix
