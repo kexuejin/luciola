@@ -114,9 +114,14 @@ mkdir -p "$OUT_DIR"
 rm -f "$ARCHIVE_PATH" "$ARCHIVE_PATH.sha256"
 (cd "$STAGE" && zip -q -r -X "$ARCHIVE_PATH" LuciolaUniFFI.xcframework luciola_uniffi.swift)
 unzip -tq "$ARCHIVE_PATH" >/dev/null || { echo "archive is corrupt: $ARCHIVE_PATH" >&2; exit 1; }
-if ! unzip -l "$ARCHIVE_PATH" | grep -q ' LuciolaUniFFI.xcframework/Info.plist$'; then
-  echo "archive does not contain LuciolaUniFFI.xcframework at its root" >&2; exit 1
-fi
+# Capture the listing before matching: under pipefail, `unzip -l | grep -q` reports
+# failure whenever grep exits early and unzip takes SIGPIPE (141), which made a
+# perfectly good archive look like it had no xcframework inside.
+LISTING=$(unzip -l "$ARCHIVE_PATH")
+case "$LISTING" in
+  *' LuciolaUniFFI.xcframework/Info.plist'*) ;;
+  *) echo "archive does not contain LuciolaUniFFI.xcframework at its root" >&2; exit 1 ;;
+esac
 
 echo "==> [5/5] Checksum"
 if command -v shasum >/dev/null 2>&1; then
