@@ -14,6 +14,8 @@
 #   LUCIOLA_USE_ALIYUN_MIRRORS  Set to 1 to enable fallback Aliyun Gradle mirrors
 #   LUCIOLA_SKIP_LINT_ANNOTATIONS Set to 1 to skip extractAndroidMainAnnotations
 #   LUCIOLA_NO_GRADLE_PROXY     Set to 1 to not forward HTTPS_PROXY to Gradle
+#   LUCIOLA_PAGES_WAIT_SECONDS  Seconds to wait for the Pages CDN to serve the new
+#                               version after a push (default: 300)
 #
 # Flags:
 #   --check     Preflight only (clean tree, native lib, git config)
@@ -39,6 +41,38 @@ done
 MAVEN_PAGES_REPO="${MAVEN_PAGES_REPO:-https://github.com/kexuejin/maven-repo.git}"
 MAVEN_PAGES_BRANCH="${MAVEN_PAGES_BRANCH:-main}"
 MAVEN_PAGES_URL="${MAVEN_PAGES_URL:-https://kexuejin.github.io/maven-repo}"
+MAVEN_PAGES_URL="${MAVEN_PAGES_URL%/}"
+PAGES_WAIT_SECONDS="${LUCIOLA_PAGES_WAIT_SECONDS:-300}"
+case "$PAGES_WAIT_SECONDS" in
+  ''|*[!0-9]*) echo "LUCIOLA_PAGES_WAIT_SECONDS must be a whole number, got '$PAGES_WAIT_SECONDS'" >&2; exit 2 ;;
+esac
+
+# wait_for_pages <version> <seconds> — Pages deploys asynchronously and serves with
+# cache-control: max-age=600, so a push is not a publication until the CDN answers.
+# Both the metadata line and one real payload must appear: a deployment interrupted
+# between coordinates lists the version and 404s the AAR, which is exactly the state
+# no consumer can build from. Returns 0 when served, 1 on timeout.
+wait_for_pages() {
+  local version=$1 wait=$2 meta aar deadline
+  meta="$MAVEN_PAGES_URL/io/github/kexuejin/luciola/maven-metadata.xml"
+  aar="$MAVEN_PAGES_URL/io/github/kexuejin/luciola-android/$version/luciola-android-$version.aar"
+  deadline=$(( $(date +%s) + wait ))
+  while :; do
+    if curl -fsS --max-time 15 "$meta" 2>/dev/null | grep -q "<version>$version</version>" \
+       && curl -fsS -I --max-time 15 "$aar" >/dev/null 2>&1; then
+      return 0
+    fi
+    local remaining
+    remaining=$(( deadline - $(date +%s) ))
+    if [ "$remaining" -le 0 ]; then
+      return 1
+    fi
+    if [ "$remaining" -gt 10 ]; then
+      remaining=10
+    fi
+    sleep "$remaining"
+  done
+}
 
 KMP="bindings/luciola-kmp"
 SO_DIR="$KMP/src/androidMain/jniLibs/arm64-v8a"
@@ -77,7 +111,7 @@ TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 REPO_DIR="$TMP_DIR/maven-repo"
 
-echo "==> [1/4] Cloning $MAVEN_PAGES_REPO ($MAVEN_PAGES_BRANCH)..."
+echo "==> [1/5] Cloning $MAVEN_PAGES_REPO ($MAVEN_PAGES_BRANCH)..."
 git clone --depth 1 --branch "$MAVEN_PAGES_BRANCH" "$MAVEN_PAGES_REPO" "$REPO_DIR"
 
 EXTRA_ARGS=(-PmavenPagesDir="$REPO_DIR")
@@ -111,14 +145,14 @@ case "$PROXY" in
     ;;
 esac
 
-echo "==> [2/4] Publishing luciola $VERSION into $REPO_DIR..."
+echo "==> [2/5] Publishing luciola $VERSION into $REPO_DIR..."
 (
   cd examples/android-demo
   ./gradlew :luciola:publishAllPublicationsToMavenPagesRepository \
     --no-daemon -q "${EXTRA_ARGS[@]}"
 )
 
-echo "==> [3/4] Verifying published AAR embeds matching native lib..."
+echo "==> [3/5] Verifying published AAR embeds matching native lib..."
 AAR="$REPO_DIR/io/github/kexuejin/luciola-android/$VERSION/luciola-android-$VERSION.aar"
 if [ ! -f "$AAR" ]; then
   echo "Publish produced no artifact at $AAR" >&2
@@ -143,7 +177,7 @@ echo "    OK: luciola-android-$VERSION.aar embeds libluciola_uniffi.so (sha256 $
 
 touch "$REPO_DIR/.nojekyll"
 
-echo "==> [4/4] Committing and pushing to $MAVEN_PAGES_REPO..."
+echo "==> [4/5] Committing and pushing to $MAVEN_PAGES_REPO..."
 if [ -z "$(git -C "$REPO_DIR" status --porcelain)" ]; then
   echo "No changes to commit (version $VERSION already matches remote)."
   exit 0
@@ -168,6 +202,16 @@ else
   git -C "$REPO_DIR" push origin "$MAVEN_PAGES_BRANCH"
 fi
 
-echo "Done. Verify after Pages deploy completes:"
-echo "  curl -sS $MAVEN_PAGES_URL/io/github/kexuejin/luciola/maven-metadata.xml"
-echo "  ./scripts/verify-release-state.sh"
+echo "==> [5/5] Waiting for $MAVEN_PAGES_URL to serve $VERSION (up to ${PAGES_WAIT_SECONDS}s)..."
+if wait_for_pages "$VERSION" "$PAGES_WAIT_SECONDS"; then
+  echo "    OK: Pages is serving $VERSION"
+else
+  echo "    WARN: Pages is not serving $VERSION yet after ${PAGES_WAIT_SECONDS}s."
+  echo "          The push succeeded — do NOT re-publish. The CDN can lag a deployment"
+  echo "          (cache-control: max-age=600); re-run this check later:"
+  echo "            ./scripts/verify-release-state.sh"
+  echo "          Raise the wait with LUCIOLA_PAGES_WAIT_SECONDS if this recurs."
+fi
+
+echo "Done. Confirm the whole channel state:"
+echo "  ./scripts/verify-release-state.sh --deep"
