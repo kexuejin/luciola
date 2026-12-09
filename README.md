@@ -86,16 +86,25 @@ node server.js       # then open http://localhost:3000
 ```kotlin
 // Gradle — KMP (Android / JVM / iOS). Never add mavenLocal() here:
 // a stale local build silently shadows the published artifact (AGENTS.md §3).
-repositories { google(); mavenCentral() }
-implementation("io.github.kexuejin:luciola:0.11.0") // root coordinate; the android variant resolves to the luciola-android AAR (ships the arm64 .so)
+// Official Maven Central stays first (up to 0.17.1); the public GitHub Pages
+// static Maven repo (no token required) serves newer releases such as 0.18.0
+// whenever Maven Central's monthly release-size quota is exhausted.
+repositories {
+    google()
+    mavenCentral()
+    maven("https://kexuejin.github.io/maven-repo") {
+        content { includeGroup("io.github.kexuejin") }
+    }
+}
+implementation("io.github.kexuejin:luciola:0.18.0") // root coordinate; the android variant resolves to the luciola-android AAR (ships the arm64 .so)
 ```
 
 ```toml
-# Rust — crates.io (all eight crates at 0.15.0)
-luciola = "0.15.0"           # engine, secure channels, trust primitives
-luciola-tunnel = "0.15.0"    # mux v2 forwarding (the tunnel section below)
-luciola-signaling = "0.15.0" # self-hosted signalling + blind relay server
-# CLI: cargo install luciola-cli --version 0.15.0
+# Rust — crates.io (all eight crates at 0.18.0)
+luciola = "0.18.0"           # engine, secure channels, trust primitives
+luciola-tunnel = "0.18.0"    # mux v2 forwarding (the tunnel section below)
+luciola-signaling = "0.18.0" # self-hosted signalling + blind relay server
+# CLI: cargo install luciola-cli --version 0.18.0
 ```
 
 - **Node.js** — `@luciola/core` is not on npm; build `bindings/luciola-node` from source (see [Node.js](#nodejs--electron)).

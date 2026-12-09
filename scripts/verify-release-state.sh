@@ -32,8 +32,9 @@ cd "$ROOT"
 
 VERSION=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
 TAG="v$VERSION"
-CRATES=(luciola luciola-ip luciola-proto luciola-net luciola-transfer luciola-tunnel luciola-cli)
+CRATES=(luciola luciola-ip luciola-proto luciola-net luciola-transfer luciola-tunnel luciola-signaling luciola-cli)
 NATIVE_LIBS=(libluciola_uniffi.dylib libluciola_uniffi.so luciola_uniffi.dll)
+MAVEN_PAGES_URL="${MAVEN_PAGES_URL:-https://kexuejin.github.io/maven-repo}"
 
 DEEP=0
 REQUIRE_CENTRAL=0
@@ -116,6 +117,24 @@ check_maven_central() {
       fi ;;
     8) fail "maven-metadata.xml not found (registry answered 404)" ;;
     *) warn "repo1 unreachable — NOT VERIFIED (not a defect)" ;;
+  esac
+}
+
+check_maven_pages() {
+  head_ "Maven Pages ($MAVEN_PAGES_URL)"
+  local body rc
+  body=$(fetch "pages-metadata.xml" "$MAVEN_PAGES_URL/io/github/kexuejin/luciola/maven-metadata.xml"); rc=$?
+  case $rc in
+    0)
+      local release
+      release=$(printf '%s' "$body" | grep -o '<release>[^<]*' | sed 's/<release>//')
+      if printf '%s' "$body" | grep -q "<version>$VERSION</version>"; then
+        ok "version $VERSION present (release = ${release:-?})"
+      else
+        fail "release = ${release:-?}, missing $VERSION (Maven Pages answered)"
+      fi ;;
+    8) fail "maven-metadata.xml not found at $MAVEN_PAGES_URL (404)" ;;
+    *) warn "Maven Pages unreachable — NOT VERIFIED (not a defect)" ;;
   esac
 }
 
@@ -241,7 +260,8 @@ self_test() {
   for crate in "${CRATES[@]}"; do
     printf '{"versions":[{"num":"0.0.1"}]}\n' >"$stub/crates-$crate.json"
   done
-  printf '<metadata><versioning><release>0.0.1</release></versioning></metadata>\n' >"$stub/central-metadata.xml"
+  printf '<metadata><versioning><release>0.0.1</release><versions><version>0.0.1</version></versions></versioning></metadata>\n' >"$stub/central-metadata.xml"
+  printf '<metadata><versioning><release>0.0.1</release><versions><version>0.0.1</version></versions></versioning></metadata>\n' >"$stub/pages-metadata.xml"
   ( LUCIOLA_VERIFY_STUB_DIR="$stub" "$0" >"$tmp/2.out" 2>&1 ); local rc2=$?
   if [ "$rc2" -ne 0 ] && grep -q 'FAIL' "$tmp/2.out"; then
     echo "  pass  reachable-but-missing => FAIL, exit $rc2"; pass=$((pass+1))
@@ -254,7 +274,8 @@ self_test() {
   for crate in "${CRATES[@]}"; do
     printf '{"versions":[{"num":"%s"}]}\n' "$VERSION" >"$stub/crates-$crate.json"
   done
-  printf '<metadata><versioning><release>%s</release></versioning></metadata>\n' "$VERSION" >"$stub/central-metadata.xml"
+  printf '<metadata><versioning><release>%s</release><versions><version>%s</version></versions></versioning></metadata>\n' "$VERSION" "$VERSION" >"$stub/central-metadata.xml"
+  printf '<metadata><versioning><release>%s</release><versions><version>%s</version></versions></versioning></metadata>\n' "$VERSION" "$VERSION" >"$stub/pages-metadata.xml"
   ( LUCIOLA_VERIFY_STUB_DIR="$stub" "$0" >"$tmp/3.out" 2>&1 ); local rc3=$?
   if [ "$rc3" -eq 0 ] && ! grep -q 'FAIL' "$tmp/3.out"; then
     echo "  pass  version present => exit 0"; pass=$((pass+1))
@@ -263,7 +284,18 @@ self_test() {
     sed 's/^/        /' "$tmp/3.out"
   fi
 
-  # Case 4: a truncated manifest in the release must be caught, not tolerated.
+  # Case 4: crates.io present, Maven Pages reachable-but-missing must FAIL.
+  printf '<metadata><versioning><release>0.0.1</release><versions><version>0.0.1</version></versions></versioning></metadata>\n' >"$stub/pages-metadata.xml"
+  ( LUCIOLA_VERIFY_STUB_DIR="$stub" "$0" >"$tmp/4p.out" 2>&1 ); local rc4p=$?
+  if [ "$rc4p" -ne 0 ] && grep -q 'missing' "$tmp/4p.out"; then
+    echo "  pass  Maven Pages reachable-but-missing => FAIL, exit $rc4p"; pass=$((pass+1))
+  else
+    echo "  FAIL  Maven Pages reachable-but-missing => exit $rc4p (wanted non-zero)"; failed=$((failed+1))
+    sed 's/^/        /' "$tmp/4p.out"
+  fi
+  printf '<metadata><versioning><release>%s</release><versions><version>%s</version></versions></versioning></metadata>\n' "$VERSION" "$VERSION" >"$stub/pages-metadata.xml"
+
+  # Case 5: a truncated manifest in the release must be caught, not tolerated.
   printf 'v%s\t0.29.4\tmacos\tdeadbeef\tmacos/libluciola_uniffi.dylib\n' "$VERSION" >"$stub/SHA256SUMS"
   printf '%s\n' "${NATIVE_LIBS[@]}" SHA256SUMS "LuciolaUniFFI-$VERSION.zip" >"$stub/release-assets.txt"
   ( LUCIOLA_VERIFY_STUB_DIR="$stub" "$0" >"$tmp/4.out" 2>&1 ); local rc4=$?
@@ -289,6 +321,7 @@ echo "luciola release state — tree version $VERSION, tag $TAG"
 
 check_crates_io
 check_maven_central
+check_maven_pages
 check_maven_local
 check_npm
 check_release_assets

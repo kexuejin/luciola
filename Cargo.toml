@@ -49,3 +49,14 @@ tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 # ClientConfig::builder(). See wan::signaling::ensure_tls_provider().
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 futures-util = "0.3"
+
+# Shrink native FFI libraries (Android .so, iOS .a / klib, desktop dylib/so/dll)
+# to stay well within Maven Central's monthly release-size quota and GitHub Pages
+# site limits. Note: do NOT enable workspace-wide `lto` while `luciola-uniffi`
+# declares `"lib"` alongside `"staticlib"` — Cargo embeds LLVM bitcode into every
+# `.o` inside `libluciola_uniffi.a`, doubling the iOS klib size (62 MB -> 130 MB).
+# `opt-level = "s"` preserves auto-vectorization (AES-GCM throughput on mobile).
+[profile.release]
+opt-level = "s"
+codegen-units = 1
+strip = "symbols"

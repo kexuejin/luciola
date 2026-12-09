@@ -236,6 +236,15 @@ publishing {
             name = "Local"
             setUrl(layout.buildDirectory.dir("repoLocal").get())
         }
+        // Public GitHub Pages static Maven repository (e.g. kexuejin/maven-repo).
+        // Pass -PmavenPagesDir=/path/to/checkout so Gradle publishes directly into
+        // the existing tree and merges maven-metadata.xml across versions.
+        (findProperty("mavenPagesDir") as String?)?.takeIf { it.isNotBlank() }?.let { dir ->
+            maven {
+                name = "MavenPages"
+                setUrl(File(dir))
+            }
+        }
         // Enable with -PcentralUrl=... -PcentralUser=... -PcentralToken=...
         // (Maven Central portal: https://central.sonatype.com -> your namespace)
         if (project.hasProperty("centralUrl")) {
