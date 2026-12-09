@@ -283,6 +283,14 @@ shell rather than the API they should target.
    proves both directions offline, because a verifier that can only pass is worse
    than no verifier.
 
+   **On the Pages channel, metadata is not the artifact.** Gradle publishes each
+   coordinate in its own request, so a deployment interrupted between them leaves
+   `<version>` in `maven-metadata.xml` while a payload 404s — and that state has no
+   consumer build that works. The verifier therefore HEAD-probes every platform
+   payload (module, AAR, JVM jar, and the iOS klibs) and `--deep` compares the small
+   ones against their `.sha256` sidecars; the reverse self-test drops exactly the
+   AAR fixture and requires a `FAIL`, so "metadata present" can no longer print `OK`.
+
    **Release assets are a state, not a side effect.** `v0.11.0`–`v0.13.0` claimed
    desktop native libraries in the workflow but had none on the page: three matrix
    runners wrote their manifest to one path, `merge-multiple` collapsed them, and
