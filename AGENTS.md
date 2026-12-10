@@ -263,7 +263,12 @@ shell rather than the API they should target.
    `scripts/package-swift-xcframework.sh` builds the SwiftPM binary-target archive
    (`LuciolaUniFFI-<version>.zip` plus its `.sha256`, staged with the generated
    Swift bindings at the archive root) from `bindings/luciola-swift`; put the printed
-   checksum into `Package.swift` **before** committing and tagging.
+   checksum into `Package.swift` **before** committing and tagging. The archive's
+   slices must be stamped at the `.iOS(...)` floor `Package.swift` declares: the Rust
+   build otherwise inherits the SDK version, and 0.18.1 shipped `minos 26.2` objects
+   against a declared 15.0, which warns on every object in a consumer's app and may
+   call APIs that floor lacks. Both scripts pin `IPHONEOS_DEPLOYMENT_TARGET` and read
+   `minos` back out of the binaries.
    use `scripts/publish-maven-local.sh` for local consumers. Those scripts
    refuse to start on a dirty tree (`LUCIOLA_ALLOW_DIRTY_PUBLISH=1` overrides):
    an AAR built from uncommitted sources cannot be traced to a commit, and the

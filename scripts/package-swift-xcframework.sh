@@ -98,6 +98,24 @@ for slice in ios-arm64 ios-arm64-simulator; do
     echo "missing slice $slice in $XCFRAMEWORK" >&2; exit 1; }
 done
 [ -f "$XCFRAMEWORK/Info.plist" ] || { echo "xcframework has no Info.plist" >&2; exit 1; }
+
+# A slice built for a newer iOS than Package.swift declares is still a valid
+# archive — it just warns on every object in a consumer's app and may reference
+# APIs that floor lacks. 0.18.1 shipped `minos 26.2` against a declared 15.0
+# because the Rust build inherited the SDK version, so read the floor out of the
+# binaries and compare it with the manifest.
+FLOOR=$(sed -nE 's/.*\.iOS\(\.v([0-9]+)\).*/\1/p' "$ROOT/Package.swift" | head -1)
+[ -n "$FLOOR" ] || { echo "cannot read the iOS floor from $ROOT/Package.swift" >&2; exit 1; }
+for slice in ios-arm64 ios-arm64-simulator; do
+  too_new=$(otool -l "$XCFRAMEWORK/$slice/libluciola_uniffi.a" \
+    | awk -v floor="$FLOOR" '/^ +minos /{split($2, v, "."); if (v[1] + 0 > floor + 0) print $2}' \
+    | sort -u | tr '\n' ' ')
+  if [ -n "$too_new" ]; then
+    echo "error: $slice/libluciola_uniffi.a requires iOS ${too_new% }, but Package.swift declares $FLOOR" >&2
+    echo "       rebuild with IPHONEOS_DEPLOYMENT_TARGET=$FLOOR.0 (bindings/luciola-swift/build-xcframework.sh)" >&2
+    exit 1
+  fi
+done
 [ -f "$SWIFT_DIR/luciola_uniffi.swift" ] || { echo "missing generated Swift bindings" >&2; exit 1; }
 
 echo "==> [3/5] Staging archive contents"
