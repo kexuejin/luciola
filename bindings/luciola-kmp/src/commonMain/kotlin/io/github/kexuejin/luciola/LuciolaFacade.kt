@@ -79,7 +79,7 @@ fun luciolaRaceConnect(
 fun luciolaRaceCandidates(addresses: List<String>): List<String> =
     uniffi.luciola_uniffi.defaultRaceCandidates(addresses)
 
-/** Parse a canonical pairing URI (`luciola://pair` v1/v2 or plain http). */
+/** Parse a canonical pairing URI (`luciola://pair` v1/v2/v3 or plain http). */
 fun luciolaParsePairingUri(uri: String): PairingUi? {
     val info = uniffi.luciola_uniffi.parsePairingUri(uri) ?: return null
     return PairingUi(
@@ -90,10 +90,11 @@ fun luciolaParsePairingUri(uri: String): PairingUi? {
         fingerprint = info.fingerprint,
         publicKey = info.publicKey,
         pin = info.pin,
+        psk = info.psk,
     )
 }
 
-/** Build the canonical pairing URI. */
+/** Build the canonical pairing URI (v2). */
 fun luciolaBuildPairingUri(
     name: String,
     product: String?,
@@ -103,3 +104,19 @@ fun luciolaBuildPairingUri(
     publicKey: String?,
     pin: String?,
 ): String = uniffi.luciola_uniffi.buildPairingUri(name, product, port.toUShort(), addrs, fingerprint, publicKey, pin)
+
+/** Build a v3 pairing URI (carrying optional PSK for WAN rendezvous). */
+fun luciolaBuildPairingUriV3(
+    name: String,
+    product: String?,
+    port: Int,
+    addrs: List<String>,
+    fingerprint: String?,
+    publicKey: String?,
+    pin: String?,
+    psk: String?,
+): String = uniffi.luciola_uniffi.buildPairingUriV3(name, product, port.toUShort(), addrs, fingerprint, publicKey, pin, psk)
+
+/** Return the built-in default WAN signaling endpoint (`wss://.../ws`). */
+fun luciolaDefaultSignalingEndpoint(): String =
+    uniffi.luciola_uniffi.defaultSeamlessTransportPolicy().wan.signalingEndpoint

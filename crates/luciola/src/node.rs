@@ -725,9 +725,12 @@ impl LuciolaNode {
     }
 
     /// Notify the node that OS network connectivity changed (Wi-Fi ↔ cellular,
-    /// VPN toggled, or OS wake). Refreshes discovery, wakes the standby
-    /// mailbox, and triggers automatic reconnection for disconnected Full-trust peers.
+    /// VPN/ZeroTier toggled, or OS wake). Probes all active sessions with a
+    /// short Ping/Pong deadline so half-open sockets tear down and reconnect
+    /// quickly, refreshes discovery, wakes the standby mailbox, and triggers
+    /// automatic reconnection (or higher-tier route upgrade) for Full-trust peers.
     pub async fn notify_network_changed(self: &Arc<Self>) {
+        self.wake_tx.send_modify(|n| *n = n.wrapping_add(1));
         if let Some(mb) = self.mailbox.lock().await.as_ref() {
             mb.notify_network_changed();
         }
@@ -741,6 +744,73 @@ impl LuciolaNode {
                 tokio::spawn(async move {
                     let _ = n.connect_peer(&fp).await;
                 });
+            } else if let Some(cur) = self.current_route(&fp) {
+                if cur.rank() < NodeRoute::LanDirect.rank() {
+                    let n = Arc::clone(self);
+                    tokio::spawn(async move {
+                        n.try_upgrade_route(&fp).await;
+                    });
+                }
+            }
+        }
+    }
+
+    /// Best-effort non-disruptive upgrade from a lower-ranked active route
+    /// (e.g. WAN Relay/HolePunch or Overlay) to LAN or Overlay using remembered
+    /// addresses when the network changes.
+    async fn try_upgrade_route(self: &Arc<Self>, fingerprint: &str) {
+        let Some(current) = self.current_route(fingerprint) else {
+            return;
+        };
+        let Some(peer_pk) = self.full_trust_public_key(fingerprint) else {
+            return;
+        };
+        let policy = self.policy.read().await.clone();
+        let Some(addrs) = self.address_book.lock().unwrap().get(fingerprint).cloned() else {
+            return;
+        };
+        if addrs.tcp_port == 0 {
+            return;
+        }
+        if policy.enable_lan
+            && current.rank() < NodeRoute::LanDirect.rank()
+            && !addrs.lan_addrs.is_empty()
+        {
+            if let Ok(Ok(stream)) = tokio::time::timeout(
+                LAN_DIAL_BUDGET,
+                connect_secure_raced(
+                    addrs.lan_addrs.clone(),
+                    addrs.tcp_port,
+                    self.identity_seed.as_slice(),
+                    &peer_pk,
+                ),
+            )
+            .await
+            {
+                let _ = self
+                    .install_stream(fingerprint, stream, NodeRoute::LanDirect, true)
+                    .await;
+                return;
+            }
+        }
+        if policy.enable_overlay
+            && current.rank() < NodeRoute::OverlayDirect.rank()
+            && !addrs.overlay_addrs.is_empty()
+        {
+            if let Ok(Ok(stream)) = tokio::time::timeout(
+                OVERLAY_DIAL_BUDGET,
+                connect_secure_raced(
+                    addrs.overlay_addrs.clone(),
+                    addrs.tcp_port,
+                    self.identity_seed.as_slice(),
+                    &peer_pk,
+                ),
+            )
+            .await
+            {
+                let _ = self
+                    .install_stream(fingerprint, stream, NodeRoute::OverlayDirect, true)
+                    .await;
             }
         }
     }
@@ -753,7 +823,6 @@ impl LuciolaNode {
             sleep_gap_secs = gap.as_secs(),
             "OS sleep/wake detected on LuciolaNode; probing active sessions and refreshing network"
         );
-        self.wake_tx.send_modify(|n| *n = n.wrapping_add(1));
         let _ = self
             .event_tx
             .send(NodeEvent::HealthChanged {
@@ -2422,6 +2491,89 @@ mod tests {
             started.elapsed() >= WAKE_PROBE_TIMEOUT - Duration::from_millis(200),
             "should wait for WAKE_PROBE_TIMEOUT before tearing down"
         );
+        assert_eq!(node.peer_route(&peer_fp), NodeRoute::Offline);
+
+        let _ = hold_tx.send(true);
+        let _ = server_task.await;
+        node.shutdown().await;
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn network_change_probe_tears_down_blackholed_session() {
+        let dir =
+            std::env::temp_dir().join(format!("luciola-netchg-dead-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+
+        let peer_id = generate_identity();
+        let peer_seed: [u8; 32] = peer_id.seed.clone().try_into().unwrap();
+        let peer_fp = peer_id.fingerprint.clone();
+        let listener = bind_dual_stack_listener(0).await.unwrap();
+        let peer_port = listener.local_addr().unwrap().port();
+
+        let (hold_tx, mut hold_rx) = watch::channel(false);
+        let server_task = tokio::spawn(async move {
+            let Ok((tcp, remote)) = listener.accept().await else {
+                return;
+            };
+            let Ok(mut stream) =
+                secure_handshake_server_with_policy(tcp, remote, &peer_seed, |_| true).await
+            else {
+                return;
+            };
+            let hello = NodeHello {
+                name: "BlackholePeer".into(),
+                tcp_port: peer_port,
+                overlay_addrs: Vec::new(),
+                supports_ping: true,
+            };
+            let mut frame = vec![TAG_INTERNAL_HELLO];
+            frame.extend_from_slice(&serde_json::to_vec(&hello).unwrap());
+            let _ = stream.send(&frame).await;
+            let _ = hold_rx.changed().await;
+            drop(stream);
+        });
+
+        let (node, mut rx) = LuciolaNode::start(NodeConfig {
+            product: "TestApp".into(),
+            device_name: "Phone".into(),
+            data_dir: dir.clone(),
+            identity_seed: None,
+            discovery_port: 0,
+            tcp_port: 0,
+            transport: NodeTransportPolicy::lan_only(),
+        })
+        .await
+        .unwrap();
+
+        node.set_trust("BlackholePeer", &peer_id.public_key, TrustLevel::Full)
+            .await
+            .unwrap();
+        node.add_peer_addresses(&peer_fp, &["127.0.0.1".into()], &[], peer_port);
+
+        let route = node.connect_peer(&peer_fp).await.unwrap();
+        assert_eq!(route, NodeRoute::LanDirect);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        while rx.try_recv().is_ok() {}
+
+        let started = Instant::now();
+        node.notify_network_changed().await;
+
+        let went_offline = tokio::time::timeout(WAKE_PROBE_TIMEOUT + Duration::from_secs(2), async {
+            while let Some(ev) = rx.recv().await {
+                if let NodeEvent::PeerChanged(snap) = ev {
+                    if snap.fingerprint == peer_fp && snap.route == NodeRoute::Offline {
+                        return true;
+                    }
+                }
+            }
+            false
+        })
+        .await
+        .expect("notify_network_changed must tear down blackholed session within WAKE_PROBE_TIMEOUT");
+
+        assert!(went_offline);
+        assert!(started.elapsed() >= WAKE_PROBE_TIMEOUT - Duration::from_millis(200));
         assert_eq!(node.peer_route(&peer_fp), NodeRoute::Offline);
 
         let _ = hold_tx.send(true);

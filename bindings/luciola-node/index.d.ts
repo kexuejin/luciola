@@ -743,3 +743,124 @@ export class ReplayGuard {
   check(peerId: string, reqId: string, tsMs: number): number;
   checkAt(peerId: string, reqId: string, tsMs: number, nowMs: number): number;
 }
+
+/** Return the built-in default Cloudflare Worker WAN signaling endpoint (`wss://.../ws`). */
+export function defaultSignalingEndpoint(): string;
+
+/**
+ * Derive a symmetric 32-byte WAN link PSK from our 32-byte Ed25519 identity
+ * seed and a locally trusted peer's 32-byte Ed25519 public key (X25519 DH + HKDF).
+ */
+export function deriveWanLinkPsk(identitySeed: Buffer, peerPublicKey: Buffer): Buffer;
+
+/** Return active Overlay VPN unicast IPv4 addresses (ZeroTier / Tailscale / WireGuard). */
+export function overlayAddresses(): string[];
+
+/** Return subnet-directed broadcast addresses for active Overlay VPN interfaces. */
+export function overlayBroadcastAddresses(): string[];
+
+/** Return `true` if at least one active Overlay VPN interface is present on this device. */
+export function hasActiveOverlayNic(): boolean;
+
+/** Active transport plane for a peer managed by `LuciolaNode`. */
+export type NodeRouteKind =
+  | 'offline'
+  | 'lan_direct'
+  | 'overlay_direct'
+  | 'wan_hole_punched'
+  | 'wan_relay';
+
+/** WAN transport policy inside `JsNodeTransportPolicy`. */
+export interface JsNodeWanPolicy {
+  enabled: boolean;
+  signalingEndpoint: string;
+  allowRelay: boolean;
+  enableHolePunching: boolean;
+  proxy?: string | null;
+}
+
+/** Unified multi-path transport policy for `LuciolaNode`. */
+export interface JsNodeTransportPolicy {
+  enableLan: boolean;
+  enableOverlay: boolean;
+  wan: JsNodeWanPolicy;
+}
+
+/** Default seamless connectivity policy: LAN + Overlay VPN + automatic WAN enabled. */
+export function defaultSeamlessTransportPolicy(): JsNodeTransportPolicy;
+
+/** Strictly local-network-only policy (Overlay and WAN disabled). */
+export function defaultLanOnlyTransportPolicy(): JsNodeTransportPolicy;
+
+/** Startup configuration for `LuciolaNode.start`. */
+export interface JsNodeConfig {
+  product: string;
+  deviceName: string;
+  dataDir: string;
+  identitySeed?: Buffer | null;
+  discoveryPort: number;
+  tcpPort: number;
+  transport: JsNodeTransportPolicy;
+}
+
+/** Observable snapshot of a peer managed by `LuciolaNode`. */
+export interface JsNodePeerSnapshot {
+  fingerprint: string;
+  name: string;
+  trustLevel: 'full' | 'partial' | null;
+  route: NodeRouteKind;
+  connected: boolean;
+  lanAddrs: string[];
+  overlayAddrs: string[];
+  lastSeenMs: number;
+}
+
+/** Multiplexed, flow-controlled full-duplex byte stream over a `LuciolaNode` peer session. */
+export class NodeStream {
+  peerFingerprint(): string;
+  route(): NodeRouteKind;
+  label(): string;
+  streamId(): number;
+  isInitiator(): boolean;
+  read(maxBytes?: number | null, timeoutMs?: number | null): Promise<Buffer | null>;
+  write(data: Buffer, deadlineMs?: number | null): Promise<void>;
+  shutdown(): Promise<void>;
+}
+
+/** Event delivered by `LuciolaNode`. */
+export type JsNodeEvent =
+  | { type: 'peer_changed'; peer: JsNodePeerSnapshot }
+  | { type: 'message'; fingerprint: string; route: NodeRouteKind; payload: Buffer }
+  | { type: 'stream_opened'; stream: NodeStream }
+  | { type: 'health_changed'; code: string; detail: string };
+
+/**
+ * Unified, zero-boilerplate Luciola peer connectivity node.
+ * Manages LAN, Overlay VPN, WAN Standby Mailbox + STUN/Relay, automatic route
+ * upgrades, and multiplexed duplex streams.
+ */
+export class LuciolaNode {
+  static start(
+    config: JsNodeConfig,
+    onEvent: (event: JsNodeEvent) => void,
+  ): Promise<LuciolaNode>;
+  fingerprint(): string;
+  publicKey(): Buffer;
+  tcpPort(): number;
+  setTrust(name: string, publicKey: Buffer, level: 'full' | 'partial'): Promise<string>;
+  revokeTrust(fingerprint: string): Promise<boolean>;
+  addPeerAddresses(
+    fingerprint: string,
+    lanAddrs: string[],
+    overlayAddrs: string[],
+    tcpPort: number,
+  ): void;
+  updateTransportPolicy(policy: JsNodeTransportPolicy): Promise<void>;
+  notifyNetworkChanged(): Promise<void>;
+  connectPeer(fingerprint: string): Promise<NodeRouteKind>;
+  send(fingerprint: string, payload: Buffer): Promise<NodeRouteKind>;
+  openStream(fingerprint: string, label: string): Promise<NodeStream>;
+  peerRoute(fingerprint: string): NodeRouteKind;
+  peers(): Promise<JsNodePeerSnapshot[]>;
+  shutdown(): Promise<void>;
+}

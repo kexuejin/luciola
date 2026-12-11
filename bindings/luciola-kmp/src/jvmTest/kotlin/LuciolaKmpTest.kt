@@ -62,6 +62,24 @@ class LuciolaKmpTest {
         val roomBA = wanDeriveRoomId(idB.publicKey, idA.publicKey, psk, epoch)
         assertEquals(roomAB, roomBA, "room ID must be symmetric across peers")
         assertTrue(roomAB.isNotEmpty())
+
+        val endpoint = io.github.kexuejin.luciola.luciolaDefaultSignalingEndpoint()
+        assertTrue(endpoint.startsWith("wss://"), "default signaling endpoint must use wss://")
+
+        val uri = io.github.kexuejin.luciola.luciolaBuildPairingUriV3(
+            name = "HomeMac",
+            product = "luciola-test",
+            port = 17889,
+            addrs = listOf("192.168.1.10"),
+            fingerprint = idA.fingerprint,
+            publicKey = "dGVzdC1way0xMjM=",
+            pin = "123456",
+            psk = "0123456789abcdef0123456789abcdef",
+        )
+        val parsed = assertNotNull(io.github.kexuejin.luciola.luciolaParsePairingUri(uri))
+        assertEquals("HomeMac", parsed.name)
+        assertEquals("0123456789abcdef0123456789abcdef", parsed.psk)
+        assertEquals("123456", parsed.pin)
     }
 
     @Test

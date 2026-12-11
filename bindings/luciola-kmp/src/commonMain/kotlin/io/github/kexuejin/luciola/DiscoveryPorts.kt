@@ -57,7 +57,7 @@ interface DiscoveryEnginePort {
     fun secondsSinceIdle(): Double
 }
 
-/** Canonical pairing payload (`luciola://pair` v2), common UI model. */
+/** Canonical pairing payload (`luciola://pair` v2/v3), common UI model. */
 data class PairingUi(
     val name: String,
     val product: String?,
@@ -69,6 +69,8 @@ data class PairingUi(
     val publicKey: String? = null,
     /** Optional 6-digit on-screen comparison pin. */
     val pin: String?,
+    /** Optional pre-shared key (v3 pairing URI) for WAN rendezvous room derivation. */
+    val psk: String? = null,
 )
 
 /** Port to platform network-state observation. */

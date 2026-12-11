@@ -3274,3 +3274,675 @@ impl Drop for SecureHub {
         self.stop();
     }
 }
+
+// ---------------------------------------------------------------------------
+// Unified multi-path node (`LuciolaNode`, `NodeStream`) & WAN/Overlay helpers
+// ---------------------------------------------------------------------------
+
+/// Return the built-in default Cloudflare Worker WAN signaling endpoint.
+#[napi]
+pub fn default_signaling_endpoint() -> String {
+    luciola::node::DEFAULT_SIGNALING_ENDPOINT.to_string()
+}
+
+/// Derive a symmetric 32-byte WAN link PSK from our 32-byte Ed25519 identity
+/// seed and a locally trusted peer's 32-byte Ed25519 public key (X25519 DH + HKDF).
+/// Both peers derive the exact same PSK with zero out-of-band PSK exchange.
+#[napi]
+pub fn derive_wan_link_psk(identity_seed: Buffer, peer_public_key: Buffer) -> Result<Buffer> {
+    let mut seed_vec = identity_seed.to_vec();
+    let seed_res = require_key(&seed_vec, "identitySeed");
+    zeroize::Zeroize::zeroize(&mut seed_vec);
+    let seed = Zeroizing::new(seed_res?);
+    let peer_pk = require_key(&peer_public_key, "peerPublicKey")?;
+    let psk = Zeroizing::new(
+        luciola::wan::link::derive_wan_link_psk(seed.as_slice(), &peer_pk)
+            .map_err(|e| Error::from_reason(e.to_string()))?,
+    );
+    Ok(Buffer::from(psk.as_slice()))
+}
+
+/// Return active Overlay VPN unicast IPv4 addresses (ZeroTier / Tailscale / WireGuard),
+/// excluding proxy fake-IP TUNs (`198.18.0.0/15`), loopback, link-local, and `/32` relays.
+#[napi]
+pub fn overlay_addresses() -> Vec<String> {
+    luciola_net::collect_overlay_addresses().unwrap_or_default()
+}
+
+/// Return subnet-directed broadcast addresses for active Overlay VPN interfaces
+/// (e.g. ZeroTier `/16` or `/24` subnets).
+#[napi]
+pub fn overlay_broadcast_addresses() -> Vec<String> {
+    luciola_net::overlay_broadcast_addresses().unwrap_or_default()
+}
+
+/// Return `true` if at least one active Overlay VPN interface is present on this device.
+#[napi]
+pub fn has_active_overlay_nic() -> bool {
+    luciola_net::has_active_overlay_interface()
+}
+
+/// WAN transport policy inside [`JsNodeTransportPolicy`].
+#[napi(object)]
+#[derive(Clone)]
+pub struct JsNodeWanPolicy {
+    /// Enable automatic WAN standby mailbox and off-LAN failover for Full-trust peers.
+    pub enabled: bool,
+    /// Signaling endpoint (`wss://.../ws`, or loopback `ws://.../ws` in tests).
+    pub signaling_endpoint: String,
+    /// Permit encrypted relay fallback when UDP hole punching cannot traverse NAT.
+    pub allow_relay: bool,
+    /// Attempt STUN + UDP hole punching before falling back to relay.
+    pub enable_hole_punching: bool,
+    /// Optional HTTP CONNECT proxy (`null`/`undefined` = honour env vars, `""` = direct).
+    pub proxy: Option<String>,
+}
+
+impl From<luciola::node::NodeWanPolicy> for JsNodeWanPolicy {
+    fn from(p: luciola::node::NodeWanPolicy) -> Self {
+        Self {
+            enabled: p.enabled,
+            signaling_endpoint: p.signaling_endpoint,
+            allow_relay: p.allow_relay,
+            enable_hole_punching: p.enable_hole_punching,
+            proxy: p.proxy,
+        }
+    }
+}
+
+impl From<JsNodeWanPolicy> for luciola::node::NodeWanPolicy {
+    fn from(p: JsNodeWanPolicy) -> Self {
+        Self {
+            enabled: p.enabled,
+            signaling_endpoint: p.signaling_endpoint,
+            allow_relay: p.allow_relay,
+            enable_hole_punching: p.enable_hole_punching,
+            proxy: p.proxy,
+        }
+    }
+}
+
+/// Unified multi-path transport policy for [`LuciolaNode`].
+#[napi(object)]
+#[derive(Clone)]
+pub struct JsNodeTransportPolicy {
+    /// Discover and connect directly over physical LAN.
+    pub enable_lan: bool,
+    /// Discover and connect directly over Overlay VPNs (ZeroTier / Tailscale / WireGuard).
+    pub enable_overlay: bool,
+    /// Automatic WAN wakeup and failover policy for locally Full-trusted peers.
+    pub wan: JsNodeWanPolicy,
+}
+
+impl From<luciola::node::NodeTransportPolicy> for JsNodeTransportPolicy {
+    fn from(p: luciola::node::NodeTransportPolicy) -> Self {
+        Self {
+            enable_lan: p.enable_lan,
+            enable_overlay: p.enable_overlay,
+            wan: p.wan.into(),
+        }
+    }
+}
+
+impl From<JsNodeTransportPolicy> for luciola::node::NodeTransportPolicy {
+    fn from(p: JsNodeTransportPolicy) -> Self {
+        Self {
+            enable_lan: p.enable_lan,
+            enable_overlay: p.enable_overlay,
+            wan: p.wan.into(),
+        }
+    }
+}
+
+/// Default seamless connectivity policy: LAN + Overlay VPN + automatic WAN enabled
+/// using the built-in Cloudflare Worker signaling endpoint.
+#[napi]
+pub fn default_seamless_transport_policy() -> JsNodeTransportPolicy {
+    luciola::node::NodeTransportPolicy::seamless(luciola::node::DEFAULT_SIGNALING_ENDPOINT).into()
+}
+
+/// Strictly local-network-only policy (Overlay and WAN disabled).
+#[napi]
+pub fn default_lan_only_transport_policy() -> JsNodeTransportPolicy {
+    luciola::node::NodeTransportPolicy::lan_only().into()
+}
+
+/// Startup configuration for [`LuciolaNode::start`].
+#[napi(object)]
+pub struct JsNodeConfig {
+    /// Application product label for isolating beacons on shared UDP ports.
+    pub product: String,
+    /// Human-readable name advertised to peers.
+    pub device_name: String,
+    /// Directory where `identity.seed`, `trust_store.json`, and `peer_addrs.json` live.
+    pub data_dir: String,
+    /// Optional existing 32-byte Ed25519 identity seed managed by the host app.
+    /// When omitted, loads or generates `dataDir/identity.seed`.
+    pub identity_seed: Option<Buffer>,
+    /// UDP discovery port (`0` = ephemeral, useful in tests).
+    pub discovery_port: u16,
+    /// TCP listener port (`0` = ephemeral).
+    pub tcp_port: u16,
+    /// Transport policy (use `defaultSeamlessTransportPolicy()` for LAN + Overlay + WAN).
+    pub transport: JsNodeTransportPolicy,
+}
+
+/// Observable snapshot of a peer managed by [`LuciolaNode`].
+#[napi(object)]
+#[derive(Clone)]
+pub struct JsNodePeerSnapshot {
+    /// Canonical `sha256:<hex>` fingerprint of the peer's Ed25519 key.
+    pub fingerprint: String,
+    /// Human-readable device name.
+    pub name: String,
+    /// Local trust level (`'full' | 'partial'`, or `null` if revoked/unknown).
+    pub trust_level: Option<String>,
+    /// Current active route (`'offline' | 'lan_direct' | 'overlay_direct' | 'wan_hole_punched' | 'wan_relay'`).
+    pub route: String,
+    /// Convenience mirror of `route !== 'offline'`.
+    pub connected: bool,
+    /// Recorded physical LAN addresses.
+    pub lan_addrs: Vec<String>,
+    /// Recorded Overlay VPN unicast addresses.
+    pub overlay_addrs: Vec<String>,
+    /// Last observation epoch milliseconds.
+    pub last_seen_ms: f64,
+}
+
+fn to_js_node_peer_snapshot(s: luciola::node::NodePeerSnapshot) -> JsNodePeerSnapshot {
+    JsNodePeerSnapshot {
+        fingerprint: s.fingerprint,
+        name: s.name,
+        trust_level: s.trust_level.map(|lvl| match lvl {
+            luciola::trust::TrustLevel::Full => "full".to_string(),
+            luciola::trust::TrustLevel::Partial => "partial".to_string(),
+        }),
+        route: s.route.as_str().to_string(),
+        connected: s.connected,
+        lan_addrs: s.lan_addrs,
+        overlay_addrs: s.overlay_addrs,
+        last_seen_ms: s.last_seen_ms as f64,
+    }
+}
+
+/// Multiplexed, flow-controlled full-duplex byte stream opened over a
+/// [`LuciolaNode`] peer session.
+#[napi]
+pub struct NodeStream {
+    peer_fingerprint: String,
+    route: String,
+    label: String,
+    stream_id: u32,
+    is_initiator: bool,
+    reader: std::sync::Arc<tokio::sync::Mutex<tokio::io::ReadHalf<luciola::node::NodeStream>>>,
+    writer:
+        std::sync::Arc<tokio::sync::Mutex<Option<tokio::io::WriteHalf<luciola::node::NodeStream>>>>,
+}
+
+impl NodeStream {
+    fn from_core(stream: luciola::node::NodeStream) -> Self {
+        let peer_fingerprint = stream.peer_fingerprint().to_string();
+        let route = stream.route().as_str().to_string();
+        let label = stream.label().to_string();
+        let stream_id = stream.stream_id();
+        let is_initiator = stream.is_initiator();
+        let (read_half, write_half) = tokio::io::split(stream);
+        Self {
+            peer_fingerprint,
+            route,
+            label,
+            stream_id,
+            is_initiator,
+            reader: std::sync::Arc::new(tokio::sync::Mutex::new(read_half)),
+            writer: std::sync::Arc::new(tokio::sync::Mutex::new(Some(write_half))),
+        }
+    }
+}
+
+#[napi]
+impl NodeStream {
+    /// Verified `sha256:<hex>` fingerprint of the remote peer.
+    #[napi]
+    pub fn peer_fingerprint(&self) -> String {
+        self.peer_fingerprint.clone()
+    }
+
+    /// Transport route the underlying session was established on.
+    #[napi]
+    pub fn route(&self) -> String {
+        self.route.clone()
+    }
+
+    /// Application-defined stream label (e.g. `"wire"`, `"file"`, `"screen"`).
+    #[napi]
+    pub fn label(&self) -> String {
+        self.label.clone()
+    }
+
+    /// Multiplexed stream identifier unique within the peer session.
+    #[napi]
+    pub fn stream_id(&self) -> u32 {
+        self.stream_id
+    }
+
+    /// `true` if opened locally via `openStream()`; `false` if accepted remotely.
+    #[napi]
+    pub fn is_initiator(&self) -> bool {
+        self.is_initiator
+    }
+
+    /// Read up to `maxBytes` (default 256 KiB, clamped to `[1, 1 MiB]`).
+    /// Returns `null` on clean EOF. Pass `timeoutMs = 0` or omit to wait without timeout.
+    #[napi]
+    pub async fn read(
+        &self,
+        max_bytes: Option<u32>,
+        timeout_ms: Option<f64>,
+    ) -> Result<Option<Buffer>> {
+        use tokio::io::AsyncReadExt;
+        let cap = (max_bytes.unwrap_or(256 * 1024) as usize).clamp(1, 1024 * 1024);
+        let timeout = match timeout_ms {
+            Some(ms) if ms > 0.0 => Some(parse_timer_ms(ms, "timeoutMs")?),
+            Some(ms) if ms < 0.0 || !ms.is_finite() => {
+                return Err(Error::new(
+                    napi::Status::InvalidArg,
+                    "timeoutMs must be a non-negative finite number",
+                ));
+            }
+            _ => None,
+        };
+        let mut reader = self.reader.lock().await;
+        let mut buf = vec![0u8; cap];
+        let fut = reader.read(&mut buf);
+        let res = match timeout {
+            Some(ms) => match tokio::time::timeout(std::time::Duration::from_millis(ms), fut).await
+            {
+                Ok(r) => r,
+                Err(_) => {
+                    return Err(Error::from_reason(format!(
+                        "stream read timed out after {ms} ms"
+                    )));
+                }
+            },
+            None => fut.await,
+        };
+        let n = res.map_err(|e| Error::from_reason(e.to_string()))?;
+        if n == 0 {
+            return Ok(None);
+        }
+        buf.truncate(n);
+        Ok(Some(Buffer::from(buf)))
+    }
+
+    /// Write all bytes in `data` to the stream (respecting credit backpressure).
+    /// Pass `deadlineMs = 0` or omit to wait without a timeout.
+    #[napi]
+    pub async fn write(&self, data: Buffer, deadline_ms: Option<f64>) -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        if data.is_empty() {
+            return Ok(());
+        }
+        let timeout = match deadline_ms {
+            Some(ms) if ms > 0.0 => Some(parse_timer_ms(ms, "deadlineMs")?),
+            Some(ms) if ms < 0.0 || !ms.is_finite() => {
+                return Err(Error::new(
+                    napi::Status::InvalidArg,
+                    "deadlineMs must be a non-negative finite number",
+                ));
+            }
+            _ => None,
+        };
+        let mut guard = self.writer.lock().await;
+        let Some(writer) = guard.as_mut() else {
+            return Err(Error::from_reason("stream has been shut down"));
+        };
+        let fut = writer.write_all(&data);
+        let res = match timeout {
+            Some(ms) => match tokio::time::timeout(std::time::Duration::from_millis(ms), fut).await
+            {
+                Ok(r) => r,
+                Err(_) => {
+                    return Err(Error::from_reason(format!(
+                        "stream write timed out after {ms} ms"
+                    )));
+                }
+            },
+            None => fut.await,
+        };
+        res.map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Send clean EOF on the outbound half of this stream. Idempotent.
+    #[napi]
+    pub async fn shutdown(&self) -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        let writer = self.writer.lock().await.take();
+        if let Some(mut w) = writer {
+            let _ = w.shutdown().await;
+        }
+        Ok(())
+    }
+}
+
+/// Internal event payload marshalled across the N-API threadsafe callback for [`LuciolaNode`].
+pub enum NodeJsEvent {
+    PeerChanged(JsNodePeerSnapshot),
+    Message {
+        fingerprint: String,
+        route: String,
+        payload: Vec<u8>,
+    },
+    StreamOpened(NodeStream),
+    HealthChanged {
+        code: String,
+        detail: String,
+    },
+}
+
+impl ToNapiValue for NodeJsEvent {
+    unsafe fn to_napi_value(
+        raw_env: napi::sys::napi_env,
+        val: Self,
+    ) -> Result<napi::sys::napi_value> {
+        let env = Env::from_raw(raw_env);
+        let mut obj = env.create_object()?;
+        match val {
+            NodeJsEvent::PeerChanged(peer) => {
+                obj.set_named_property("type", "peer_changed")?;
+                obj.set_named_property("peer", peer)?;
+            }
+            NodeJsEvent::Message {
+                fingerprint,
+                route,
+                payload,
+            } => {
+                obj.set_named_property("type", "message")?;
+                obj.set_named_property("fingerprint", fingerprint)?;
+                obj.set_named_property("route", route)?;
+                obj.set_named_property("payload", Buffer::from(payload))?;
+            }
+            NodeJsEvent::StreamOpened(stream) => {
+                obj.set_named_property("type", "stream_opened")?;
+                obj.set_named_property("stream", stream)?;
+            }
+            NodeJsEvent::HealthChanged { code, detail } => {
+                obj.set_named_property("type", "health_changed")?;
+                obj.set_named_property("code", code)?;
+                obj.set_named_property("detail", detail)?;
+            }
+        }
+        ToNapiValue::to_napi_value(raw_env, obj)
+    }
+}
+
+/// Unified, zero-boilerplate Luciola peer connectivity node.
+///
+/// Manages LAN discovery + dual-stack TCP, Overlay VPN address exchange,
+/// O(1) standby WAN mailbox wakeup, STUN UDP hole punching, E2E encrypted relay,
+/// automatic route upgrades back to LAN, and multiplexed duplex byte streams.
+#[napi]
+pub struct LuciolaNode {
+    inner: std::sync::Mutex<Option<std::sync::Arc<luciola::node::LuciolaNode>>>,
+    fingerprint: String,
+    public_key: Vec<u8>,
+    tcp_port: u16,
+    stop_tx: std::sync::Mutex<tokio::sync::watch::Sender<bool>>,
+}
+
+impl LuciolaNode {
+    fn core(&self) -> Result<std::sync::Arc<luciola::node::LuciolaNode>> {
+        self.inner
+            .lock()
+            .map_err(|_| Error::from_reason("node lock poisoned"))?
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| Error::from_reason("node has been shut down"))
+    }
+}
+
+#[napi]
+impl LuciolaNode {
+    /// Start a unified [`LuciolaNode`] with automatic LAN, Overlay, and WAN connectivity.
+    #[napi(factory)]
+    pub async fn start(
+        config: JsNodeConfig,
+        #[napi(ts_arg_type = "(event: JsNodeEvent) => void")]
+        on_event: ThreadsafeFunction<NodeJsEvent, ErrorStrategy::Fatal>,
+    ) -> Result<Self> {
+        let identity_seed = match config.identity_seed {
+            Some(buf) => {
+                let mut vec = buf.to_vec();
+                let res = require_key(&vec, "identitySeed");
+                zeroize::Zeroize::zeroize(&mut vec);
+                Some(Zeroizing::new(res?))
+            }
+            None => None,
+        };
+
+        let core_cfg = luciola::node::NodeConfig {
+            product: config.product,
+            device_name: config.device_name,
+            data_dir: std::path::PathBuf::from(config.data_dir),
+            identity_seed,
+            discovery_port: config.discovery_port,
+            tcp_port: config.tcp_port,
+            transport: config.transport.into(),
+        };
+
+        let (node, mut event_rx) = luciola::node::LuciolaNode::start(core_cfg)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+
+        let fingerprint = node.fingerprint().to_string();
+        let public_key = node.identity().public_key.clone();
+        let tcp_port = node.tcp_port();
+        let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = stop_rx.changed() => {
+                        if *stop_rx.borrow() {
+                            break;
+                        }
+                    }
+                    maybe_ev = event_rx.recv() => {
+                        let Some(ev) = maybe_ev else { break };
+                        let js_ev = match ev {
+                            luciola::node::NodeEvent::PeerChanged(snap) => {
+                                NodeJsEvent::PeerChanged(to_js_node_peer_snapshot(snap))
+                            }
+                            luciola::node::NodeEvent::Message {
+                                fingerprint,
+                                route,
+                                payload,
+                            } => NodeJsEvent::Message {
+                                fingerprint,
+                                route: route.as_str().to_string(),
+                                payload,
+                            },
+                            luciola::node::NodeEvent::StreamOpened(stream) => {
+                                NodeJsEvent::StreamOpened(NodeStream::from_core(stream))
+                            }
+                            luciola::node::NodeEvent::HealthChanged { code, detail } => {
+                                NodeJsEvent::HealthChanged { code, detail }
+                            }
+                        };
+                        on_event.call(js_ev, ThreadsafeFunctionCallMode::NonBlocking);
+                    }
+                }
+            }
+        });
+
+        Ok(Self {
+            inner: std::sync::Mutex::new(Some(node)),
+            fingerprint,
+            public_key,
+            tcp_port,
+            stop_tx: std::sync::Mutex::new(stop_tx),
+        })
+    }
+
+    /// Local canonical `sha256:<hex>` fingerprint.
+    #[napi]
+    pub fn fingerprint(&self) -> String {
+        self.fingerprint.clone()
+    }
+
+    /// Local 32-byte Ed25519 public key.
+    #[napi]
+    pub fn public_key(&self) -> Buffer {
+        Buffer::from(self.public_key.as_slice())
+    }
+
+    /// Bound dual-stack TCP listener port.
+    #[napi]
+    pub fn tcp_port(&self) -> u16 {
+        self.tcp_port
+    }
+
+    /// Grant or update local trust for a peer (`'full' | 'partial'`).
+    /// Returns the canonical `sha256:<hex>` fingerprint.
+    #[napi]
+    pub async fn set_trust(
+        &self,
+        name: String,
+        public_key: Buffer,
+        level: String,
+    ) -> Result<String> {
+        let core_level = match level.as_str() {
+            "full" => luciola::trust::TrustLevel::Full,
+            "partial" => luciola::trust::TrustLevel::Partial,
+            other => {
+                return Err(Error::new(
+                    napi::Status::InvalidArg,
+                    format!("unknown trust level '{other}'; expected 'full' or 'partial'"),
+                ));
+            }
+        };
+        let node = self.core()?;
+        let pk = require_key(&public_key, "publicKey")?;
+        node.set_trust(&name, &pk, core_level)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Revoke local trust for `fingerprint` and drop any live session immediately.
+    #[napi]
+    pub async fn revoke_trust(&self, fingerprint: String) -> Result<bool> {
+        let node = self.core()?;
+        node.revoke_trust(&fingerprint)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Record known LAN/Overlay addresses for a peer explicitly (e.g. from QR pairing).
+    #[napi]
+    pub fn add_peer_addresses(
+        &self,
+        fingerprint: String,
+        lan_addrs: Vec<String>,
+        overlay_addrs: Vec<String>,
+        tcp_port: u16,
+    ) {
+        if let Ok(node) = self.core() {
+            node.add_peer_addresses(&fingerprint, &lan_addrs, &overlay_addrs, tcp_port);
+        }
+    }
+
+    /// Update transport policy at runtime without restarting the node.
+    #[napi]
+    pub async fn update_transport_policy(&self, policy: JsNodeTransportPolicy) -> Result<()> {
+        let node = self.core()?;
+        node.update_transport_policy(policy.into())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Notify the node that OS connectivity changed (Wi-Fi <-> cellular, VPN toggle, or wake).
+    #[napi]
+    pub async fn notify_network_changed(&self) -> Result<()> {
+        let node = self.core()?;
+        node.notify_network_changed().await;
+        Ok(())
+    }
+
+    /// Establish a session with a locally Full-trusted peer across
+    /// LAN -> Overlay VPN -> WAN (Mailbox Knock + STUN / Relay).
+    #[napi]
+    pub async fn connect_peer(&self, fingerprint: String) -> Result<String> {
+        let node = self.core()?;
+        node.connect_peer(&fingerprint)
+            .await
+            .map(|r| r.as_str().to_string())
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Send an application payload to a Full-trust peer, automatically connecting if offline.
+    #[napi]
+    pub async fn send(&self, fingerprint: String, payload: Buffer) -> Result<String> {
+        let node = self.core()?;
+        node.send(&fingerprint, &payload)
+            .await
+            .map(|r| r.as_str().to_string())
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Open a multiplexed, flow-controlled full-duplex [`NodeStream`] to a Full-trust peer.
+    #[napi]
+    pub async fn open_stream(&self, fingerprint: String, label: String) -> Result<NodeStream> {
+        let node = self.core()?;
+        let stream = node
+            .open_stream(&fingerprint, &label)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(NodeStream::from_core(stream))
+    }
+
+    /// Current active route for `fingerprint` (`'offline'` when disconnected).
+    #[napi]
+    pub fn peer_route(&self, fingerprint: String) -> String {
+        let Ok(node) = self.core() else {
+            return "offline".to_string();
+        };
+        node.peer_route(&fingerprint).as_str().to_string()
+    }
+
+    /// Snapshot of all locally trusted peers and their current route state.
+    #[napi]
+    pub async fn peers(&self) -> Vec<JsNodePeerSnapshot> {
+        let Ok(node) = self.core() else {
+            return Vec::new();
+        };
+        node.peers()
+            .await
+            .into_iter()
+            .map(to_js_node_peer_snapshot)
+            .collect()
+    }
+
+    /// Gracefully shut down discovery, standby mailbox, active sessions, and event callbacks.
+    #[napi]
+    pub async fn shutdown(&self) -> Result<()> {
+        if let Ok(guard) = self.stop_tx.lock() {
+            let _ = guard.send(true);
+        }
+        let node = self
+            .inner
+            .lock()
+            .map_err(|_| Error::from_reason("node lock poisoned"))?
+            .take();
+        if let Some(n) = node {
+            n.shutdown().await;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for LuciolaNode {
+    fn drop(&mut self) {
+        if let Ok(guard) = self.stop_tx.lock() {
+            let _ = guard.send(true);
+        }
+    }
+}
