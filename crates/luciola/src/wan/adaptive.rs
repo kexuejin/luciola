@@ -417,6 +417,7 @@ async fn run_progressive(
     wake_tick.tick().await;
     let mut last_ws_ping_at = std::time::Instant::now();
     let mut ws_wake_probe_deadline: Option<Instant> = None;
+    let mut udp_wake_probe_deadline: Option<Instant> = None;
     let mut udp_buf = vec![0u8; 65536];
     let mut relay_pace = RelayPacer::new();
     // Negotiate compact binary v2 relay frames without breaking deployed v1
@@ -694,6 +695,7 @@ async fn run_progressive(
                         let parsed = parse_packet(&udp_buf[..n]);
                         if let Some((kind, seq, ack, payload)) = parsed {
                             last_peer_udp_rx = Instant::now();
+                            udp_wake_probe_deadline = None;
 
                             let acked: Vec<u64> = sent_udp.keys().copied().filter(|s| *s < ack).collect();
                             let mut freed = 0usize;
@@ -846,25 +848,60 @@ async fn run_progressive(
                 }
             }
 
-            _ = wake_tick.tick(), if ws_open && !direct_read => {
+            _ = wake_tick.tick(), if (ws_open && !direct_read) || direct_read => {
                 let now_wall = std::time::SystemTime::now();
                 let now_mono = std::time::Instant::now();
                 if let Some(gap) = wake_detector.check(now_wall, now_mono) {
-                    tracing::info!(
-                        sleep_gap_secs = gap.as_secs(),
-                        "host sleep/wake detected on progressive relay; probing tunnel"
-                    );
-                    last_ws_ping_at = now_mono;
-                    if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
-                        ws_open = false;
-                        continue;
+                    if direct_read {
+                        tracing::info!(
+                            sleep_gap_secs = gap.as_secs(),
+                            "host sleep/wake detected on progressive direct UDP; probing peer"
+                        );
+                        if let (Some(sock), Some(peer)) = (&direct_socket, direct_peer) {
+                            let probe = build_packet(KIND_PUNCH, 0, recv_udp_next, &[]);
+                            let _ = sock.send_to(&probe, peer).await;
+                            last_keepalive_tx = Instant::now();
+                            udp_wake_probe_deadline =
+                                Some(Instant::now() + super::wake::WAKE_PROBE_TIMEOUT);
+                        }
+                    } else {
+                        tracing::info!(
+                            sleep_gap_secs = gap.as_secs(),
+                            "host sleep/wake detected on progressive relay; probing tunnel"
+                        );
+                        last_ws_ping_at = now_mono;
+                        match tokio::time::timeout(
+                            super::wake::WAKE_PROBE_TIMEOUT,
+                            sink.send(Message::Ping(Vec::new().into())),
+                        )
+                        .await
+                        {
+                            Ok(Ok(())) => {
+                                ws_wake_probe_deadline =
+                                    Some(Instant::now() + super::wake::WAKE_PROBE_TIMEOUT);
+                            }
+                            _ => {
+                                ws_open = false;
+                                if !direct_write {
+                                    break;
+                                }
+                            }
+                        }
                     }
-                    ws_wake_probe_deadline = Some(Instant::now() + super::wake::WAKE_PROBE_TIMEOUT);
-                } else if now_mono.saturating_duration_since(last_ws_ping_at)
-                    >= super::wake::WS_PING_INTERVAL
+                } else if ws_open
+                    && !direct_read
+                    && now_mono.saturating_duration_since(last_ws_ping_at)
+                        >= super::wake::WS_PING_INTERVAL
                 {
                     last_ws_ping_at = now_mono;
-                    if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    if !matches!(
+                        tokio::time::timeout(
+                            super::wake::WAKE_PROBE_TIMEOUT,
+                            sink.send(Message::Ping(Vec::new().into())),
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    ) {
                         ws_open = false;
                     }
                 }
@@ -883,6 +920,15 @@ async fn run_progressive(
                 if !direct_write {
                     break;
                 }
+            }
+
+            _ = async {
+                if let Some(deadline) = udp_wake_probe_deadline {
+                    tokio::time::sleep_until(deadline).await;
+                }
+            }, if direct_read && udp_wake_probe_deadline.is_some() => {
+                tracing::warn!("progressive direct UDP wake probe timed out; tearing down stale path");
+                break;
             }
         }
     }

@@ -290,52 +290,61 @@ async fn post_knock_once(
         req.body.len(),
         req.body
     );
-    let selected = proxy::resolve_runtime_proxy(&uri, req.proxy_override)?;
+    let plan = proxy::resolve_runtime_proxy_plan(&uri, req.proxy_override)?;
 
-    let raw_resp = tokio::time::timeout(req.timeout, async {
-        let tcp = proxy::open_socket(selected.as_ref(), &host, port).await?;
-        let mut resp = Vec::with_capacity(1024);
-        if use_tls {
-            let connector = build_tls_connector()?;
-            let server_name = ServerName::try_from(host.clone())
-                .map_err(|_| WanError::InvalidConfig(format!("invalid TLS host: {host}")))?;
-            let mut tls = connector
-                .connect(server_name, tcp)
-                .await
-                .map_err(|e| WanError::Signaling(format!("knock TLS handshake failed: {e}")))?;
-            tls.write_all(req_bytes.as_bytes()).await?;
-            tls.flush().await?;
-            let mut buf = [0u8; 2048];
-            loop {
-                let n = tls.read(&mut buf).await?;
-                if n == 0 {
-                    break;
+    let raw_resp = proxy::connect_with_plan(
+        &plan,
+        &host,
+        port,
+        req.timeout,
+        "knock request timed out",
+        |tcp| {
+            let host = host.clone();
+            let req_bytes = req_bytes.clone();
+            async move {
+                let mut resp = Vec::with_capacity(1024);
+                if use_tls {
+                    let connector = build_tls_connector()?;
+                    let server_name = ServerName::try_from(host.clone()).map_err(|_| {
+                        WanError::InvalidConfig(format!("invalid TLS host: {host}"))
+                    })?;
+                    let mut tls = connector.connect(server_name, tcp).await.map_err(|e| {
+                        WanError::Signaling(format!("knock TLS handshake failed: {e}"))
+                    })?;
+                    tls.write_all(req_bytes.as_bytes()).await?;
+                    tls.flush().await?;
+                    let mut buf = [0u8; 2048];
+                    loop {
+                        let n = tls.read(&mut buf).await?;
+                        if n == 0 {
+                            break;
+                        }
+                        resp.extend_from_slice(&buf[..n]);
+                        if resp.len() > MAX_HTTP_RESPONSE_BYTES {
+                            break;
+                        }
+                    }
+                } else {
+                    let mut tcp = tcp;
+                    tcp.write_all(req_bytes.as_bytes()).await?;
+                    tcp.flush().await?;
+                    let mut buf = [0u8; 2048];
+                    loop {
+                        let n = tcp.read(&mut buf).await?;
+                        if n == 0 {
+                            break;
+                        }
+                        resp.extend_from_slice(&buf[..n]);
+                        if resp.len() > MAX_HTTP_RESPONSE_BYTES {
+                            break;
+                        }
+                    }
                 }
-                resp.extend_from_slice(&buf[..n]);
-                if resp.len() > MAX_HTTP_RESPONSE_BYTES {
-                    break;
-                }
+                Ok::<Vec<u8>, WanError>(resp)
             }
-        } else {
-            let mut tcp = tcp;
-            tcp.write_all(req_bytes.as_bytes()).await?;
-            tcp.flush().await?;
-            let mut buf = [0u8; 2048];
-            loop {
-                let n = tcp.read(&mut buf).await?;
-                if n == 0 {
-                    break;
-                }
-                resp.extend_from_slice(&buf[..n]);
-                if resp.len() > MAX_HTTP_RESPONSE_BYTES {
-                    break;
-                }
-            }
-        }
-        Ok::<Vec<u8>, WanError>(resp)
-    })
-    .await
-    .map_err(|_| WanError::Signaling("knock request timed out".into()))??;
+        },
+    )
+    .await?;
 
     let text = String::from_utf8_lossy(&raw_resp);
     let (headers_part, body_part) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
@@ -575,10 +584,12 @@ async fn run_mailbox_loop(
                 let (mut sink, mut stream) = ws.split();
                 let mut wake_det = SleepWakeDetector::new();
                 let mut wake_tick = tokio::time::interval(WAKE_CHECK_INTERVAL);
+                wake_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 let mut ping_tick = tokio::time::interval(WS_PING_INTERVAL);
+                ping_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 wake_tick.tick().await;
                 ping_tick.tick().await;
-                let mut awaiting_pong_since: Option<Instant> = None;
+                let mut wake_probe_deadline: Option<tokio::time::Instant> = None;
 
                 loop {
                     tokio::select! {
@@ -592,28 +603,51 @@ async fn run_mailbox_loop(
                             break;
                         }
                         _ = wake_tick.tick() => {
-                            if wake_det.check(SystemTime::now(), Instant::now()).is_some() {
-                                tracing::debug!("OS sleep/wake detected on standby mailbox; probing");
-                                awaiting_pong_since = Some(Instant::now());
-                                if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
-                                    break;
-                                }
-                            } else if let Some(since) = awaiting_pong_since {
-                                if since.elapsed() > WAKE_PROBE_TIMEOUT {
-                                    tracing::debug!("standby mailbox probe timed out; reconnecting");
-                                    break;
+                            if let Some(gap) = wake_det.check(SystemTime::now(), Instant::now()) {
+                                tracing::info!(
+                                    sleep_gap_secs = gap.as_secs(),
+                                    "OS sleep/wake detected on standby mailbox; probing"
+                                );
+                                match tokio::time::timeout(
+                                    WAKE_PROBE_TIMEOUT,
+                                    sink.send(Message::Ping(Vec::new().into())),
+                                )
+                                .await
+                                {
+                                    Ok(Ok(())) => {
+                                        wake_probe_deadline =
+                                            Some(tokio::time::Instant::now() + WAKE_PROBE_TIMEOUT);
+                                    }
+                                    _ => {
+                                        tracing::warn!("standby mailbox wake probe send failed; reconnecting");
+                                        break;
+                                    }
                                 }
                             }
                         }
+                        _ = async {
+                            if let Some(deadline) = wake_probe_deadline {
+                                tokio::time::sleep_until(deadline).await;
+                            }
+                        }, if wake_probe_deadline.is_some() => {
+                            tracing::warn!("standby mailbox wake probe timed out; reconnecting");
+                            break;
+                        }
                         _ = ping_tick.tick() => {
-                            if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
-                                break;
+                            match tokio::time::timeout(
+                                WAKE_PROBE_TIMEOUT,
+                                sink.send(Message::Ping(Vec::new().into())),
+                            )
+                            .await
+                            {
+                                Ok(Ok(())) => {}
+                                _ => break,
                             }
                         }
                         incoming = stream.next() => {
                             match incoming {
                                 Some(Ok(Message::Text(text))) => {
-                                    awaiting_pong_since = None;
+                                    wake_probe_deadline = None;
                                     if let Ok(env) = serde_json::from_str::<RawKnockEnvelope>(&text) {
                                         if env.kind != "knock" {
                                             continue;
@@ -655,9 +689,10 @@ async fn run_mailbox_loop(
                                     }
                                 }
                                 Some(Ok(Message::Pong(_))) => {
-                                    awaiting_pong_since = None;
+                                    wake_probe_deadline = None;
                                 }
                                 Some(Ok(Message::Ping(p))) => {
+                                    wake_probe_deadline = None;
                                     let _ = sink.send(Message::Pong(p)).await;
                                 }
                                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => {
@@ -694,22 +729,33 @@ async fn connect_mailbox_ws(
     proxy_override: Option<&str>,
 ) -> Result<(MailboxWs, Option<u64>), WanError> {
     let uri = validate_endpoint_security(url)?;
-    let request = url
+    let _ = url
         .into_client_request()
         .map_err(|e| WanError::Signaling(format!("mailbox url: {e}")))?;
     let (host, port) = proxy::uri_authority(&uri)?;
-    let selected = proxy::resolve_runtime_proxy(&uri, proxy_override)?;
+    let plan = proxy::resolve_runtime_proxy_plan(&uri, proxy_override)?;
     if uri.scheme_str() == Some("wss") {
         ensure_tls_provider();
     }
-    let (ws, response) = tokio::time::timeout(KNOCK_CONNECT_TIMEOUT, async {
-        let socket = proxy::open_socket(selected.as_ref(), &host, port).await?;
-        client_async_tls_with_config(request, socket, None, None)
-            .await
-            .map_err(|e| WanError::Signaling(format!("mailbox handshake: {e}")))
-    })
-    .await
-    .map_err(|_| WanError::Signaling("mailbox connect timed out".into()))??;
+    let (ws, response) = proxy::connect_with_plan(
+        &plan,
+        &host,
+        port,
+        KNOCK_CONNECT_TIMEOUT,
+        "mailbox connect timed out",
+        |socket| {
+            let url = url.to_string();
+            async move {
+                let request = url
+                    .into_client_request()
+                    .map_err(|e| WanError::Signaling(format!("mailbox url: {e}")))?;
+                client_async_tls_with_config(request, socket, None, None)
+                    .await
+                    .map_err(|e| WanError::Signaling(format!("mailbox handshake: {e}")))
+            }
+        },
+    )
+    .await?;
 
     let server_epoch = response
         .headers()

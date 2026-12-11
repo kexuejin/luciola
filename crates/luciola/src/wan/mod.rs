@@ -23,7 +23,7 @@ mod proxy;
 pub mod route;
 mod signaling;
 mod udp;
-mod wake;
+pub(crate) mod wake;
 
 pub use route::{
     connect_with_overlay_policy, connect_with_policy, ConnectPolicyError, LanDialConfig,

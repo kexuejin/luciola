@@ -19,6 +19,8 @@
 //! Proxy credentials are kept in `Zeroizing` storage and are never logged.
 
 use super::WanError;
+use std::future::Future;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::http::Uri;
@@ -28,6 +30,10 @@ use zeroize::Zeroizing;
 /// more than this without terminating the header block is malformed (and must
 /// not be allowed to make us allocate without bound).
 const MAX_CONNECT_HEADERS: usize = 8 * 1024;
+
+/// Maximum budget spent on the direct attempt when an auto-detected fallback
+/// proxy is available, ensuring a blackholed direct route fails over promptly.
+const DIRECT_FALLBACK_BUDGET_CAP: Duration = Duration::from_secs(5);
 
 /// One resolved proxy endpoint.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -248,6 +254,38 @@ where
     Ok(None)
 }
 
+/// Connection routing plan for WAN signalling / mailbox / knock traffic.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ProxyPlan {
+    /// Direct connection only (`Some("")`, loopback, `NO_PROXY`, or no proxy detected).
+    DirectOnly,
+    /// Explicitly configured proxy (`Some("http://...")`): authoritative, never bypassed.
+    ForcedProxy(ProxyTarget),
+    /// Auto-detected proxy (env or macOS `scutil --proxy`): try direct first so local
+    /// dev proxies (Clash/V2Ray/Surge) do not add latency or drop tunnels on restart,
+    /// and automatically fall back to the proxy if direct connect/handshake fails.
+    DirectThenProxy(ProxyTarget),
+}
+
+/// Pure helper for building a [`ProxyPlan`] from an explicit override and
+/// auto-detected proxy candidate.
+fn build_proxy_plan(
+    uri: &Uri,
+    explicit: Option<&str>,
+    auto_detected: Option<ProxyTarget>,
+) -> Result<ProxyPlan, WanError> {
+    if explicit.is_some() {
+        return match resolve_proxy(uri, explicit, |_| None)? {
+            Some(target) => Ok(ProxyPlan::ForcedProxy(target)),
+            None => Ok(ProxyPlan::DirectOnly),
+        };
+    }
+    Ok(match auto_detected {
+        Some(target) => ProxyPlan::DirectThenProxy(target),
+        None => ProxyPlan::DirectOnly,
+    })
+}
+
 /// Runtime proxy resolution: honours explicit overrides and environment
 /// variables first, then falls back to macOS system proxy settings (`scutil --proxy`)
 /// so GUI desktop apps launched from Finder/Dock work without shell env vars.
@@ -282,6 +320,20 @@ pub(super) fn resolve_runtime_proxy(
         }
     }
     Ok(None)
+}
+
+/// Runtime routing plan: explicit `Some(url)` forces that proxy, explicit
+/// `Some("")` forces direct-only, and auto-detected env/system proxies use
+/// direct-first with automatic proxy fallback.
+pub(super) fn resolve_runtime_proxy_plan(
+    uri: &Uri,
+    explicit: Option<&str>,
+) -> Result<ProxyPlan, WanError> {
+    if explicit.is_some() {
+        return build_proxy_plan(uri, explicit, None);
+    }
+    let detected = resolve_runtime_proxy(uri, None)?;
+    build_proxy_plan(uri, None, detected)
 }
 
 #[cfg(target_os = "macos")]
@@ -486,6 +538,96 @@ pub(super) async fn open_socket(
     }
 }
 
+/// Execute a WAN connection according to [`ProxyPlan`] under one overall deadline.
+///
+/// When `plan` is [`ProxyPlan::DirectThenProxy`], direct connection + handshake
+/// (`establish`) is attempted first with up to half of `total_timeout` (capped
+/// at [`DIRECT_FALLBACK_BUDGET_CAP`]). If DNS pollution, TCP failure, TLS reset,
+/// or timeout occurs, it transparently falls back to the detected HTTP CONNECT
+/// proxy with the remaining budget.
+pub(super) async fn connect_with_plan<T, F, Fut>(
+    plan: &ProxyPlan,
+    host: &str,
+    port: u16,
+    total_timeout: Duration,
+    timeout_label: &str,
+    mut establish: F,
+) -> Result<T, WanError>
+where
+    F: FnMut(TcpStream) -> Fut,
+    Fut: Future<Output = Result<T, WanError>>,
+{
+    match plan {
+        ProxyPlan::DirectOnly => tokio::time::timeout(total_timeout, async {
+            let socket = open_socket(None, host, port).await?;
+            establish(socket).await
+        })
+        .await
+        .map_err(|_| WanError::Signaling(timeout_label.into()))?,
+        ProxyPlan::ForcedProxy(target) => {
+            // Never log proxy credentials.
+            tracing::debug!(
+                proxy_host = %target.host,
+                proxy_port = target.port,
+                "tunnelling WAN connection through configured HTTP CONNECT proxy"
+            );
+            tokio::time::timeout(total_timeout, async {
+                let socket = open_socket(Some(target), host, port).await?;
+                establish(socket).await
+            })
+            .await
+            .map_err(|_| WanError::Signaling(timeout_label.into()))?
+        }
+        ProxyPlan::DirectThenProxy(target) => {
+            let deadline = tokio::time::Instant::now() + total_timeout;
+            let direct_budget = (total_timeout / 2)
+                .min(DIRECT_FALLBACK_BUDGET_CAP)
+                .max(Duration::from_millis(1));
+            let direct_err = match tokio::time::timeout(direct_budget, async {
+                let socket = open_socket(None, host, port).await?;
+                establish(socket).await
+            })
+            .await
+            {
+                Ok(Ok(val)) => return Ok(val),
+                Ok(Err(e)) => e.to_string(),
+                Err(_) => format!(
+                    "direct attempt timed out after {}ms",
+                    direct_budget.as_millis()
+                ),
+            };
+            // Never log proxy credentials.
+            tracing::info!(
+                host = %host,
+                port,
+                proxy_host = %target.host,
+                proxy_port = target.port,
+                direct_error = %direct_err,
+                "direct WAN connect failed; falling back to detected HTTP CONNECT proxy"
+            );
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(WanError::Signaling(timeout_label.into()));
+            }
+            match tokio::time::timeout(remaining, async {
+                let socket = open_socket(Some(target), host, port).await?;
+                establish(socket).await
+            })
+            .await
+            {
+                Ok(Ok(val)) => Ok(val),
+                Ok(Err(proxy_err)) => Err(WanError::Signaling(format!(
+                    "direct failed ({direct_err}); proxy fallback {}:{} failed ({proxy_err})",
+                    target.host, target.port
+                ))),
+                Err(_) => Err(WanError::Signaling(format!(
+                    "{timeout_label} (direct failed: {direct_err}; proxy fallback timed out)"
+                ))),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -663,5 +805,141 @@ mod tests {
         assert!(parse_scutil_proxy(sample, true, "192.168.2.1", 443).is_none());
         assert!(parse_scutil_proxy(sample, true, "foo.local", 443).is_none());
         assert!(parse_scutil_proxy(sample, true, "api.example.cn", 443).is_none());
+    }
+
+    #[test]
+    fn proxy_plan_distinguishes_forced_vs_fallback_vs_direct() {
+        let u = uri("wss://hub.example/ws");
+        let detected = parse_proxy_url("http://proxy.internal:8080").unwrap();
+
+        assert_eq!(
+            build_proxy_plan(&u, Some(""), Some(detected.clone())).unwrap(),
+            ProxyPlan::DirectOnly
+        );
+        assert_eq!(
+            build_proxy_plan(&u, Some("http://forced.internal:3128"), Some(detected.clone()))
+                .unwrap(),
+            ProxyPlan::ForcedProxy(parse_proxy_url("http://forced.internal:3128").unwrap())
+        );
+        assert_eq!(
+            build_proxy_plan(&u, None, Some(detected.clone())).unwrap(),
+            ProxyPlan::DirectThenProxy(detected)
+        );
+        assert_eq!(
+            build_proxy_plan(&u, None, None).unwrap(),
+            ProxyPlan::DirectOnly
+        );
+    }
+
+    #[tokio::test]
+    async fn connect_with_plan_prefers_direct_without_touching_fallback_proxy() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        use tokio::net::TcpListener;
+
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_port = target.local_addr().unwrap().port();
+        let target_task = tokio::spawn(async move {
+            let (mut s, _) = target.accept().await.unwrap();
+            s.write_all(b"DIRECT_OK").await.unwrap();
+        });
+
+        let fallback = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let fallback_port = fallback.local_addr().unwrap().port();
+        let touched = Arc::new(AtomicBool::new(false));
+        let touched_bg = Arc::clone(&touched);
+        let fallback_task = tokio::spawn(async move {
+            if fallback.accept().await.is_ok() {
+                touched_bg.store(true, Ordering::SeqCst);
+            }
+        });
+
+        let plan = ProxyPlan::DirectThenProxy(ProxyTarget {
+            host: "127.0.0.1".into(),
+            port: fallback_port,
+            credentials: None,
+        });
+        let banner = connect_with_plan(
+            &plan,
+            "127.0.0.1",
+            target_port,
+            Duration::from_secs(3),
+            "timed out",
+            |mut stream| async move {
+                let mut buf = [0u8; 9];
+                stream.read_exact(&mut buf).await?;
+                Ok(buf)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(&banner, b"DIRECT_OK");
+        assert!(!touched.load(Ordering::SeqCst));
+        target_task.await.unwrap();
+        fallback_task.abort();
+    }
+
+    #[tokio::test]
+    async fn connect_with_plan_falls_back_to_proxy_when_direct_fails() {
+        use tokio::net::TcpListener;
+
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_port = upstream.local_addr().unwrap().port();
+        let upstream_task = tokio::spawn(async move {
+            let (mut s, _) = upstream.accept().await.unwrap();
+            s.write_all(b"PROXY_OK!").await.unwrap();
+        });
+
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_port = closed.local_addr().unwrap().port();
+        drop(closed);
+
+        let fallback = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let fallback_port = fallback.local_addr().unwrap().port();
+        let fallback_task = tokio::spawn(async move {
+            let (mut client, _) = fallback.accept().await.unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                client.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+            }
+            client
+                .write_all(b"HTTP/1.1 200 OK\r\n\r\n")
+                .await
+                .unwrap();
+            let up = TcpStream::connect(("127.0.0.1", upstream_port))
+                .await
+                .unwrap();
+            let (mut cr, mut cw) = tokio::io::split(client);
+            let (mut ur, mut uw) = tokio::io::split(up);
+            tokio::select! {
+                _ = tokio::io::copy(&mut cr, &mut uw) => {},
+                _ = tokio::io::copy(&mut ur, &mut cw) => {},
+            }
+        });
+
+        let plan = ProxyPlan::DirectThenProxy(ProxyTarget {
+            host: "127.0.0.1".into(),
+            port: fallback_port,
+            credentials: None,
+        });
+        let banner = connect_with_plan(
+            &plan,
+            "127.0.0.1",
+            closed_port,
+            Duration::from_secs(3),
+            "timed out",
+            |mut stream| async move {
+                let mut buf = [0u8; 9];
+                stream.read_exact(&mut buf).await?;
+                Ok(buf)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(&banner, b"PROXY_OK!");
+        upstream_task.await.unwrap();
+        fallback_task.abort();
     }
 }

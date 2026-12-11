@@ -417,34 +417,40 @@ impl SignalingClient {
         // lower-level handshake helper. TLS, SNI, the origin-form request
         // target and the Host header are byte-for-byte what connect_async()
         // would have produced.
-        let request: Request = url
+        let initial_request: Request = url
+            .as_str()
             .into_client_request()
             .map_err(|e| WanError::Signaling(format!("signalling url: {e}")))?;
-        let (host, port) = proxy::uri_authority(request.uri())?;
-        let selected = proxy::resolve_runtime_proxy(request.uri(), p.proxy)?;
-        if let Some(chosen) = &selected {
-            // Never log proxy credentials.
-            tracing::debug!(
-                proxy_host = %chosen.host,
-                proxy_port = chosen.port,
-                "tunnelling WAN signalling through an HTTP CONNECT proxy"
-            );
-        }
+        let (host, port) = proxy::uri_authority(initial_request.uri())?;
+        let plan = proxy::resolve_runtime_proxy_plan(initial_request.uri(), p.proxy)?;
         // Must happen before the TLS handshake starts, not when the endpoint
         // is validated: a plain ws:// loopback connection never needs it.
-        if request.uri().scheme_str() == Some("wss") {
+        if initial_request.uri().scheme_str() == Some("wss") {
             ensure_tls_provider();
         }
-        // One deadline covers TCP connect, CONNECT, TLS and the upgrade: a
-        // proxy that accepts TCP but never answers cannot hang connect_wan.
-        let (ws, response) = tokio::time::timeout(p.timeout, async {
-            let socket = proxy::open_socket(selected.as_ref(), &host, port).await?;
-            client_async_tls_with_config(request, socket, None, None)
-                .await
-                .map_err(|e| WanError::Signaling(format!("websocket handshake: {e}")))
-        })
-        .await
-        .unwrap_or_else(|_| Err(WanError::Signaling("rendezvous connect timed out".into())))?;
+        drop(initial_request);
+        // One deadline covers TCP connect, CONNECT, TLS and the upgrade; when
+        // a proxy was auto-detected from env/macOS settings, direct is tried
+        // first and falls back to the proxy on DNS/TCP/TLS/upgrade failure.
+        let (ws, response) = proxy::connect_with_plan(
+            &plan,
+            &host,
+            port,
+            p.timeout,
+            "rendezvous connect timed out",
+            |socket| {
+                let url = url.clone();
+                async move {
+                    let request: Request = url
+                        .into_client_request()
+                        .map_err(|e| WanError::Signaling(format!("signalling url: {e}")))?;
+                    client_async_tls_with_config(request, socket, None, None)
+                        .await
+                        .map_err(|e| WanError::Signaling(format!("websocket handshake: {e}")))
+                }
+            },
+        )
+        .await?;
         // The Worker reports the epoch it is actually serving. The header is
         // advisory: an older Worker omits it and the caller keeps the local
         // epoch, which is the pre-alignment behaviour.
@@ -683,16 +689,35 @@ impl SignalingClient {
                                 "host sleep/wake detected on WAN relay; probing tunnel"
                             );
                             last_ping_at = now_mono;
-                            if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
-                                break;
+                            match tokio::time::timeout(
+                                super::wake::WAKE_PROBE_TIMEOUT,
+                                sink.send(Message::Ping(Vec::new().into())),
+                            )
+                            .await
+                            {
+                                Ok(Ok(())) => {
+                                    wake_probe_deadline = Some(
+                                        tokio::time::Instant::now()
+                                            + super::wake::WAKE_PROBE_TIMEOUT,
+                                    );
+                                }
+                                _ => {
+                                    tracing::warn!("WAN relay wake probe send failed; tearing down");
+                                    break;
+                                }
                             }
-                            wake_probe_deadline =
-                                Some(tokio::time::Instant::now() + super::wake::WAKE_PROBE_TIMEOUT);
                         } else if now_mono.saturating_duration_since(last_ping_at)
                             >= super::wake::WS_PING_INTERVAL
                         {
                             last_ping_at = now_mono;
-                            if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                            if !matches!(
+                                tokio::time::timeout(
+                                    super::wake::WAKE_PROBE_TIMEOUT,
+                                    sink.send(Message::Ping(Vec::new().into())),
+                                )
+                                .await,
+                                Ok(Ok(()))
+                            ) {
                                 break;
                             }
                         }

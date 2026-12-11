@@ -183,6 +183,11 @@ async fn drive(
     ends.flow.set_cap(aimd.value());
     let mut tick = interval(RETRANSMIT_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut wake_detector = super::wake::SleepWakeDetector::new();
+    let mut wake_tick = interval(super::wake::WAKE_CHECK_INTERVAL);
+    wake_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    wake_tick.tick().await;
+    let mut wake_probe_deadline: Option<Instant> = None;
     let mut buf = [0u8; MAX_DATAGRAM];
     // Half-close state. CLOSE carries the sender's final DATA sequence in its
     // `seq` field: the receiver must keep delivering (and ACKing) until every
@@ -248,6 +253,7 @@ async fn drive(
                     continue;
                 };
                 last_peer_rx = Instant::now();
+                wake_probe_deadline = None;
                 if kind == KIND_CLOSE {
                     // Do NOT break here: the marker can overtake DATA packets.
                     peer_final = Some(peer_final.map_or(seq, |f| f.max(seq)));
@@ -322,6 +328,9 @@ async fn drive(
                     let ack_packet = build_packet(KIND_ACK, 0, recv_next, &[]);
                     socket.send_to(&ack_packet, peer).await?;
                     last_peer_rx = Instant::now();
+                } else if kind == KIND_PUNCH {
+                    let ack_packet = build_packet(KIND_ACK, 0, recv_next, &[]);
+                    socket.send_to(&ack_packet, peer).await?;
                 }
             }
             _ = tick.tick() => {
@@ -363,6 +372,30 @@ async fn drive(
                         retransmit_every = (retransmit_every * 2).min(MAX_BACKOFF_TICKS);
                     }
                 }
+            }
+            _ = wake_tick.tick() => {
+                let now_wall = std::time::SystemTime::now();
+                let now_mono = std::time::Instant::now();
+                if let Some(gap) = wake_detector.check(now_wall, now_mono) {
+                    tracing::info!(
+                        sleep_gap_secs = gap.as_secs(),
+                        "host sleep/wake detected on direct UDP ARQ; probing peer"
+                    );
+                    let probe = build_packet(KIND_PUNCH, 0, recv_next, &[]);
+                    let _ = socket.send_to(&probe, peer).await;
+                    last_keepalive_tx = Instant::now();
+                    wake_probe_deadline = Some(Instant::now() + super::wake::WAKE_PROBE_TIMEOUT);
+                }
+            }
+            _ = async {
+                if let Some(deadline) = wake_probe_deadline {
+                    tokio::time::sleep_until(deadline).await;
+                }
+            }, if wake_probe_deadline.is_some() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "direct UDP wake probe timed out",
+                ));
             }
         }
     }
