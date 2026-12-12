@@ -817,8 +817,12 @@ mod tests {
             ProxyPlan::DirectOnly
         );
         assert_eq!(
-            build_proxy_plan(&u, Some("http://forced.internal:3128"), Some(detected.clone()))
-                .unwrap(),
+            build_proxy_plan(
+                &u,
+                Some("http://forced.internal:3128"),
+                Some(detected.clone())
+            )
+            .unwrap(),
             ProxyPlan::ForcedProxy(parse_proxy_url("http://forced.internal:3128").unwrap())
         );
         assert_eq!(
@@ -904,10 +908,7 @@ mod tests {
                 client.read_exact(&mut byte).await.unwrap();
                 head.push(byte[0]);
             }
-            client
-                .write_all(b"HTTP/1.1 200 OK\r\n\r\n")
-                .await
-                .unwrap();
+            client.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
             let up = TcpStream::connect(("127.0.0.1", upstream_port))
                 .await
                 .unwrap();

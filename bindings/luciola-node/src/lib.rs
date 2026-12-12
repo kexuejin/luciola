@@ -3706,8 +3706,10 @@ impl LuciolaNode {
     #[napi(factory)]
     pub async fn start(
         config: JsNodeConfig,
-        #[napi(ts_arg_type = "(event: JsNodeEvent) => void")]
-        on_event: ThreadsafeFunction<NodeJsEvent, ErrorStrategy::Fatal>,
+        #[napi(ts_arg_type = "(event: JsNodeEvent) => void")] on_event: ThreadsafeFunction<
+            NodeJsEvent,
+            ErrorStrategy::Fatal,
+        >,
     ) -> Result<Self> {
         let identity_seed = match config.identity_seed {
             Some(buf) => {

@@ -66,6 +66,7 @@ const TAG_INTERNAL_PONG: u8 = 0x08;
 const LAN_DIAL_BUDGET: Duration = Duration::from_millis(1_500);
 const OVERLAY_DIAL_BUDGET: Duration = Duration::from_millis(2_500);
 const WAN_CONNECT_TIMEOUT: Duration = Duration::from_secs(35);
+const SIMULTANEOUS_DIAL_WINDOW: Duration = Duration::from_secs(2);
 const OUTBOUND_QUEUE_CAP: usize = 64;
 const STREAM_MAX_CHUNK: usize = 256 * 1024;
 const STREAM_INITIAL_WINDOW: usize = 4 * 1024 * 1024;
@@ -1357,12 +1358,17 @@ impl LuciolaNode {
             epoch = knock.epoch,
             "received standby mailbox wakeup knock; dialing WAN rendezvous"
         );
-        // Drop any stale WAN session for this peer before accepting a fresh
-        // wakeup rendezvous so old Relay WebSockets are cleaned up promptly.
-        if matches!(
-            self.current_route(&knock.from_fingerprint),
-            Some(NodeRoute::WanHolePunched | NodeRoute::WanRelay)
-        ) {
+        // Drop only a STALE WAN session (>= 2s old) before accepting a fresh
+        // wakeup rendezvous. During a < 2s simultaneous mutual dial, keep the
+        // freshly established WAN session alive and let `install_stream`'s
+        // deterministic tie-breaker converge without kicking active streams.
+        let drop_stale_wan = self
+            .peers
+            .lock()
+            .unwrap()
+            .get(&knock.from_fingerprint)
+            .is_some_and(|p| should_drop_wan_on_knock(p.route, p.established_at.elapsed()));
+        if drop_stale_wan {
             self.disconnect_peer(&knock.from_fingerprint);
         }
         let cfg = WanConfig {
@@ -1533,7 +1539,7 @@ impl LuciolaNode {
                 }
                 if existing.route.rank() == route.rank()
                     && existing.is_outbound != is_outbound
-                    && now.duration_since(existing.established_at) < Duration::from_secs(2)
+                    && now.duration_since(existing.established_at) < SIMULTANEOUS_DIAL_WINDOW
                     && existing.is_outbound == prefer_outbound
                 {
                     let existing_route = existing.route;
@@ -2017,6 +2023,11 @@ fn spawn_stream_pumps(
     (node_stream, handle)
 }
 
+fn should_drop_wan_on_knock(route: NodeRoute, session_age: Duration) -> bool {
+    matches!(route, NodeRoute::WanHolePunched | NodeRoute::WanRelay)
+        && session_age >= SIMULTANEOUS_DIAL_WINDOW
+}
+
 fn route_for_channel(ch: ChannelType) -> NodeRoute {
     match ch {
         ChannelType::LanDirect | ChannelType::UsbAdbDirect => NodeRoute::LanDirect,
@@ -2088,6 +2099,34 @@ mod tests {
         assert!(NodeRoute::OverlayDirect.rank() > NodeRoute::WanHolePunched.rank());
         assert!(NodeRoute::WanHolePunched.rank() > NodeRoute::WanRelay.rank());
         assert!(NodeRoute::WanRelay.rank() > NodeRoute::Offline.rank());
+    }
+
+    #[test]
+    fn incoming_knock_preserves_fresh_simultaneous_dial_wan_session() {
+        assert!(!should_drop_wan_on_knock(
+            NodeRoute::WanRelay,
+            Duration::from_millis(500)
+        ));
+        assert!(!should_drop_wan_on_knock(
+            NodeRoute::WanHolePunched,
+            Duration::from_millis(1_999)
+        ));
+        assert!(should_drop_wan_on_knock(
+            NodeRoute::WanRelay,
+            Duration::from_secs(2)
+        ));
+        assert!(should_drop_wan_on_knock(
+            NodeRoute::WanHolePunched,
+            Duration::from_secs(10)
+        ));
+        assert!(!should_drop_wan_on_knock(
+            NodeRoute::LanDirect,
+            Duration::from_secs(60)
+        ));
+        assert!(!should_drop_wan_on_knock(
+            NodeRoute::OverlayDirect,
+            Duration::from_secs(60)
+        ));
     }
 
     #[test]
@@ -2321,10 +2360,8 @@ mod tests {
 
     #[tokio::test]
     async fn os_wake_probe_keeps_healthy_session_alive() {
-        let dir_a =
-            std::env::temp_dir().join(format!("luciola-wake-ok-a-{}", std::process::id()));
-        let dir_b =
-            std::env::temp_dir().join(format!("luciola-wake-ok-b-{}", std::process::id()));
+        let dir_a = std::env::temp_dir().join(format!("luciola-wake-ok-a-{}", std::process::id()));
+        let dir_b = std::env::temp_dir().join(format!("luciola-wake-ok-b-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir_a);
         let _ = fs::remove_dir_all(&dir_b);
 
@@ -2409,8 +2446,7 @@ mod tests {
 
     #[tokio::test]
     async fn os_wake_probe_tears_down_blackholed_session_within_probe_timeout() {
-        let dir =
-            std::env::temp_dir().join(format!("luciola-wake-dead-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("luciola-wake-dead-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
 
         // Simulated peer that completes handshake + NodeHello(supports_ping=true)
@@ -2473,18 +2509,19 @@ mod tests {
         let started = Instant::now();
         node.handle_os_wake(Duration::from_secs(60)).await;
 
-        let went_offline = tokio::time::timeout(WAKE_PROBE_TIMEOUT + Duration::from_secs(2), async {
-            while let Some(ev) = rx.recv().await {
-                if let NodeEvent::PeerChanged(snap) = ev {
-                    if snap.fingerprint == peer_fp && snap.route == NodeRoute::Offline {
-                        return true;
+        let went_offline =
+            tokio::time::timeout(WAKE_PROBE_TIMEOUT + Duration::from_secs(2), async {
+                while let Some(ev) = rx.recv().await {
+                    if let NodeEvent::PeerChanged(snap) = ev {
+                        if snap.fingerprint == peer_fp && snap.route == NodeRoute::Offline {
+                            return true;
+                        }
                     }
                 }
-            }
-            false
-        })
-        .await
-        .expect("blackholed session must tear down within WAKE_PROBE_TIMEOUT");
+                false
+            })
+            .await
+            .expect("blackholed session must tear down within WAKE_PROBE_TIMEOUT");
 
         assert!(went_offline);
         assert!(
@@ -2501,8 +2538,7 @@ mod tests {
 
     #[tokio::test]
     async fn network_change_probe_tears_down_blackholed_session() {
-        let dir =
-            std::env::temp_dir().join(format!("luciola-netchg-dead-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("luciola-netchg-dead-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
 
         let peer_id = generate_identity();
@@ -2559,18 +2595,23 @@ mod tests {
         let started = Instant::now();
         node.notify_network_changed().await;
 
-        let went_offline = tokio::time::timeout(WAKE_PROBE_TIMEOUT + Duration::from_secs(2), async {
-            while let Some(ev) = rx.recv().await {
-                if let NodeEvent::PeerChanged(snap) = ev {
-                    if snap.fingerprint == peer_fp && snap.route == NodeRoute::Offline {
-                        return true;
+        let went_offline = tokio::time::timeout(
+            WAKE_PROBE_TIMEOUT + Duration::from_secs(2),
+            async {
+                while let Some(ev) = rx.recv().await {
+                    if let NodeEvent::PeerChanged(snap) = ev {
+                        if snap.fingerprint == peer_fp && snap.route == NodeRoute::Offline {
+                            return true;
+                        }
                     }
                 }
-            }
-            false
-        })
+                false
+            },
+        )
         .await
-        .expect("notify_network_changed must tear down blackholed session within WAKE_PROBE_TIMEOUT");
+        .expect(
+            "notify_network_changed must tear down blackholed session within WAKE_PROBE_TIMEOUT",
+        );
 
         assert!(went_offline);
         assert!(started.elapsed() >= WAKE_PROBE_TIMEOUT - Duration::from_millis(200));
