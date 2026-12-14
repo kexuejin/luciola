@@ -40,6 +40,16 @@ impl WebServerHandle {
         let _ = self.shutdown_tx.send(true);
         self.task.abort();
     }
+
+    /// Wait until the server exits (e.g. due to idle auto-shutdown).
+    pub async fn wait(self) {
+        let _ = self.task.await;
+    }
+
+    /// Clone a shutdown trigger that stops the server cleanly when signaled.
+    pub fn shutdown_trigger(&self) -> watch::Sender<bool> {
+        self.shutdown_tx.clone()
+    }
 }
 
 struct PrefixedStream<S> {

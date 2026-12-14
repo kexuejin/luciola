@@ -9,6 +9,8 @@
 
 /// Fail-closed ephemeral pairing tokens and WebCrypto ECDSA P-256 verification.
 pub mod auth;
+/// Reusable desktop host bridge wiring screen capture, VideoToolbox, HID, and PTY.
+pub mod host;
 /// Wire envelopes, binary video/PTY framing, and Drop-Oldest video slot.
 pub mod protocol;
 /// Single-port TLS static asset server + `/ws` upgrade router with idle shutdown.
@@ -17,6 +19,7 @@ pub mod server;
 pub mod session;
 
 pub use auth::{TrustedBrowser, WebAuthStore};
+pub use host::{DesktopHostBridge, DesktopHostConfig};
 pub use protocol::{
     encode_pty_packet, encode_video_packet, AuthMessage, DropOldestVideoSlot, TextEnvelope,
     BIN_TAG_PTY, BIN_TAG_VIDEO,

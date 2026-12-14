@@ -914,8 +914,12 @@ name = "luciola-remote-web"
 version = "0.18.1"
 dependencies = [
  "futures-util",
+ "luciola-remote-hid",
  "luciola-remote-proto",
+ "luciola-remote-pty",
  "luciola-remote-screen",
+ "network-interface",
+ "qrcode",
  "rand 0.8.8",
  "ring",
  "rustls",
@@ -926,6 +930,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
