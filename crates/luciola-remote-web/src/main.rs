@@ -5,15 +5,16 @@
 //! local `[y/N]` approval for first-time browser pairing.
 
 use luciola_remote_web::{
-    start_web_server, DesktopHostBridge, DesktopHostConfig, WebAuthStore, WebServerConfig,
+    detect_lan_ipv4, generate_ephemeral_self_signed, parse_pem_cert_and_key, provision_lan_tls,
+    start_web_server, AcmeProvisionConfig, DesktopHostBridge, DesktopHostConfig, LanDnsClient,
+    LanDnsIdentity, WebAuthStore, WebServerConfig, LETS_ENCRYPT_PROD_DIRECTORY,
+    LETS_ENCRYPT_STAGING_DIRECTORY,
 };
-use network_interface::{Addr, NetworkInterface, NetworkInterfaceConfig};
 use qrcode::render::unicode;
 use qrcode::QrCode;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,12 @@ struct CliArgs {
     domain: Option<String>,
     cert: Option<PathBuf>,
     key: Option<PathBuf>,
+    lan_dns_worker: Option<String>,
+    lan_dns_zone: String,
+    lan_dns_slug: Option<String>,
+    acme_directory: String,
+    acme_email: Option<String>,
+    state_dir: Option<PathBuf>,
     no_screen: bool,
     view_only: bool,
     virtual_display: Option<(u32, u32)>,
@@ -38,6 +45,12 @@ impl Default for CliArgs {
             domain: None,
             cert: None,
             key: None,
+            lan_dns_worker: None,
+            lan_dns_zone: ".lan.diyunc.cc".to_string(),
+            lan_dns_slug: None,
+            acme_directory: LETS_ENCRYPT_PROD_DIRECTORY.to_string(),
+            acme_email: None,
+            state_dir: None,
             no_screen: false,
             view_only: false,
             virtual_display: None,
@@ -80,12 +93,33 @@ fn parse_args() -> Result<CliArgs, String> {
                     args.next().ok_or("--key requires a file path")?,
                 ));
             }
+            "--lan-dns-worker" => {
+                cfg.lan_dns_worker = Some(args.next().ok_or("--lan-dns-worker requires a URL")?);
+            }
+            "--lan-dns-zone" => {
+                cfg.lan_dns_zone = args.next().ok_or("--lan-dns-zone requires a suffix")?;
+            }
+            "--lan-dns-slug" => {
+                cfg.lan_dns_slug = Some(args.next().ok_or("--lan-dns-slug requires a label")?);
+            }
+            "--acme-directory" => {
+                cfg.acme_directory = args.next().ok_or("--acme-directory requires a URL")?;
+            }
+            "--acme-staging" => {
+                cfg.acme_directory = LETS_ENCRYPT_STAGING_DIRECTORY.to_string();
+            }
+            "--acme-email" => {
+                cfg.acme_email = Some(args.next().ok_or("--acme-email requires an address")?);
+            }
+            "--state-dir" => {
+                cfg.state_dir = Some(PathBuf::from(
+                    args.next().ok_or("--state-dir requires a directory path")?,
+                ));
+            }
             "--no-screen" => cfg.no_screen = true,
             "--view-only" => cfg.view_only = true,
             "--virtual-display" => {
-                let raw = args
-                    .next()
-                    .unwrap_or_else(|| "1920x1080".to_string());
+                let raw = args.next().unwrap_or_else(|| "1920x1080".to_string());
                 let (w, h) = raw
                     .split_once('x')
                     .ok_or_else(|| format!("expected WxH for --virtual-display, got {raw}"))?;
@@ -110,6 +144,13 @@ fn print_usage() {
            --domain <HOST>              Public/LAN hostname for QR URL and TLS SAN\n\
            --cert <PEM>                 TLS certificate chain PEM file\n\
            --key <PEM>                  TLS private key PEM file (PKCS#8)\n\
+           --lan-dns-worker <URL>       Cloudflare LAN-DNS Worker URL for zero-warning HTTPS\n\
+           --lan-dns-zone <SUFFIX>      LAN-DNS zone suffix (default: .lan.diyunc.cc)\n\
+           --lan-dns-slug <SLUG>        Device hostname prefix (default: local machine name)\n\
+           --acme-directory <URL>       ACME v2 directory URL (default: Let's Encrypt prod)\n\
+           --acme-staging               Use Let's Encrypt staging directory\n\
+           --acme-email <EMAIL>         Optional ACME account contact email\n\
+           --state-dir <DIR>            Directory for device key & cached ACME certs\n\
            --virtual-display <WxH>      Create macOS HiDPI virtual display (e.g. 1920x1080)\n\
            --no-screen                  Terminal-only mode (disable screen capture)\n\
            --view-only                  Disallow upgrading sessions to Interactive\n\
@@ -117,78 +158,29 @@ fn print_usage() {
     );
 }
 
-fn detect_lan_ipv4() -> Ipv4Addr {
-    if let Ok(ifaces) = NetworkInterface::show() {
-        for iface in ifaces {
-            for addr in iface.addr {
-                if let Addr::V4(v4) = addr {
-                    let ip = v4.ip;
-                    if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() {
-                        return ip;
-                    }
-                }
-            }
-        }
+fn default_state_dir() -> PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        PathBuf::from(home).join(".luciola").join("remote-web")
+    } else {
+        std::env::temp_dir().join("luciola-remote-web")
     }
-    Ipv4Addr::LOCALHOST
 }
 
-fn decode_b64_std(input: &str) -> Result<Vec<u8>, String> {
-    let mut out = Vec::with_capacity(input.len() * 3 / 4);
-    let mut buf = 0u32;
-    let mut bits = 0u8;
-    for b in input.bytes() {
-        if b.is_ascii_whitespace() {
-            continue;
-        }
-        if b == b'=' {
-            break;
-        }
-        let val = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return Err(format!("invalid base64 byte: {b}")),
-        };
-        buf = (buf << 6) | u32::from(val);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(((buf >> bits) & 0xFF) as u8);
+fn default_machine_slug() -> String {
+    if let Ok(name) = std::env::var("HOSTNAME") {
+        if !name.trim().is_empty() {
+            return name;
         }
     }
-    Ok(out)
-}
-
-fn parse_pem_blocks(pem: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let mut blocks = Vec::new();
-    let mut current_label: Option<String> = None;
-    let mut b64 = String::new();
-    for line in pem.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("-----BEGIN ") {
-            if let Some(label) = rest.strip_suffix("-----") {
-                current_label = Some(label.to_string());
-                b64.clear();
-                continue;
+    if let Ok(out) = std::process::Command::new("hostname").arg("-s").output() {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !s.is_empty() {
+                return s;
             }
-        }
-        if let Some(rest) = trimmed.strip_prefix("-----END ") {
-            if rest.ends_with("-----") {
-                if let Some(label) = current_label.take() {
-                    blocks.push((label, decode_b64_std(&b64)?));
-                    b64.clear();
-                }
-                continue;
-            }
-        }
-        if current_label.is_some() {
-            b64.push_str(trimmed);
         }
     }
-    Ok(blocks)
+    "host".to_string()
 }
 
 fn load_pem_tls(
@@ -199,109 +191,7 @@ fn load_pem_tls(
         .map_err(|e| format!("failed to read {}: {e}", cert_path.display()))?;
     let key_pem = std::fs::read_to_string(key_path)
         .map_err(|e| format!("failed to read {}: {e}", key_path.display()))?;
-
-    let certs: Vec<CertificateDer<'static>> = parse_pem_blocks(&cert_pem)?
-        .into_iter()
-        .filter(|(label, _)| label.contains("CERTIFICATE"))
-        .map(|(_, der)| CertificateDer::from(der))
-        .collect();
-    if certs.is_empty() {
-        return Err("no CERTIFICATE block found in --cert PEM".into());
-    }
-
-    let key = parse_pem_blocks(&key_pem)?
-        .into_iter()
-        .find_map(|(label, der)| {
-            if label.contains("PRIVATE KEY") {
-                Some(PrivateKeyDer::Pkcs8(der.into()))
-            } else {
-                None
-            }
-        })
-        .ok_or_else(|| "no PRIVATE KEY block found in --key PEM".to_string())?;
-
-    Ok((certs, key))
-}
-
-fn generate_ephemeral_self_signed(
-    host_label: &str,
-    lan_ip: Ipv4Addr,
-) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), String> {
-    let dir = std::env::temp_dir().join(format!(
-        "luciola_remote_web_{}_{}",
-        std::process::id(),
-        rand::random::<u32>()
-    ));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let key_pem = dir.join("key.pem");
-    let cert_pem = dir.join("cert.pem");
-    let key_der = dir.join("key.der");
-    let cert_der = dir.join("cert.der");
-
-    let san = format!("subjectAltName=DNS:{host_label},DNS:localhost,IP:{lan_ip},IP:127.0.0.1");
-    let status = Command::new("openssl")
-        .args([
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-keyout",
-            key_pem.to_str().unwrap_or_default(),
-            "-out",
-            cert_pem.to_str().unwrap_or_default(),
-            "-days",
-            "1",
-            "-subj",
-            &format!("/CN={host_label}"),
-            "-addext",
-            &san,
-        ])
-        .status()
-        .map_err(|e| format!("failed to invoke openssl: {e}"))?;
-    if !status.success() {
-        let _ = std::fs::remove_dir_all(&dir);
-        return Err("openssl req exited with non-zero status".into());
-    }
-
-    let ok_cert = Command::new("openssl")
-        .args([
-            "x509",
-            "-in",
-            cert_pem.to_str().unwrap_or_default(),
-            "-outform",
-            "DER",
-            "-out",
-            cert_der.to_str().unwrap_or_default(),
-        ])
-        .status()
-        .map_err(|e| e.to_string())?
-        .success();
-    let ok_key = Command::new("openssl")
-        .args([
-            "pkcs8",
-            "-topk8",
-            "-nocrypt",
-            "-in",
-            key_pem.to_str().unwrap_or_default(),
-            "-outform",
-            "DER",
-            "-out",
-            key_der.to_str().unwrap_or_default(),
-        ])
-        .status()
-        .map_err(|e| e.to_string())?
-        .success();
-
-    let result = if ok_cert && ok_key {
-        let c = std::fs::read(&cert_der).map_err(|e| e.to_string())?;
-        let k = std::fs::read(&key_der).map_err(|e| e.to_string())?;
-        Ok((vec![CertificateDer::from(c)], PrivateKeyDer::Pkcs8(k.into())))
-    } else {
-        Err("openssl DER conversion failed".into())
-    };
-    let _ = std::fs::remove_dir_all(&dir);
-    result
+    parse_pem_cert_and_key(&cert_pem, &key_pem).map_err(|e| e.to_string())
 }
 
 fn print_qr(url: &str) {
@@ -333,21 +223,80 @@ async fn main() {
     };
 
     let lan_ip = detect_lan_ipv4();
-    let host_label = args
-        .domain
-        .clone()
-        .unwrap_or_else(|| lan_ip.to_string());
+    let mut host_label = args.domain.clone().unwrap_or_else(|| lan_ip.to_string());
 
-    let (cert_chain, private_key, self_signed) = match (&args.cert, &args.key) {
-        (Some(c), Some(k)) => match load_pem_tls(c, k) {
-            Ok((cc, pk)) => (cc, pk, false),
+    let (cert_chain, private_key, tls_mode) = match (&args.cert, &args.key, &args.lan_dns_worker) {
+        (Some(c), Some(k), _) => match load_pem_tls(c, k) {
+            Ok((cc, pk)) => (cc, pk, "custom PEM certificate".to_string()),
             Err(e) => {
                 eprintln!("TLS load error: {e}");
                 std::process::exit(1);
             }
         },
-        (None, None) => match generate_ephemeral_self_signed(&host_label, lan_ip) {
-            Ok((cc, pk)) => (cc, pk, true),
+        (None, None, Some(worker_url)) => {
+            let state_dir = args.state_dir.clone().unwrap_or_else(default_state_dir);
+            let id_path = state_dir.join("lan_dns_identity.hex");
+            let identity = match LanDnsIdentity::load_or_create(&id_path) {
+                Ok(id) => id,
+                Err(e) => {
+                    eprintln!("LAN-DNS identity error: {e}");
+                    std::process::exit(1);
+                }
+            };
+            let client = match LanDnsClient::new(worker_url, &args.lan_dns_zone, identity) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("LAN-DNS client config error: {e}");
+                    std::process::exit(1);
+                }
+            };
+            let slug = args
+                .lan_dns_slug
+                .clone()
+                .unwrap_or_else(default_machine_slug);
+            let fqdn = match args.domain.clone() {
+                Some(d) => d,
+                None => match client.hostname_for_slug(&slug) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("LAN-DNS hostname error: {e}");
+                        std::process::exit(1);
+                    }
+                },
+            };
+            let mut acme_cfg = AcmeProvisionConfig::production(state_dir);
+            acme_cfg.directory_url = args.acme_directory.clone();
+            acme_cfg.contact_email = args.acme_email.clone();
+
+            println!("Provisioning LAN-DNS + ACME DNS-01 TLS for {fqdn} -> {lan_ip} ...");
+            match provision_lan_tls(&client, &fqdn, lan_ip, &acme_cfg).await {
+                Ok(prov) => {
+                    host_label = prov.hostname;
+                    let label = if prov.from_cache {
+                        format!(
+                            "ACME DNS-01 trusted certificate (cached at {})",
+                            prov.cert_path.display()
+                        )
+                    } else {
+                        format!(
+                            "ACME DNS-01 trusted certificate (freshly issued -> {})",
+                            prov.cert_path.display()
+                        )
+                    };
+                    (prov.cert_chain, prov.private_key, label)
+                }
+                Err(e) => {
+                    eprintln!("LAN-DNS / ACME provisioning failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        (None, None, None) => match generate_ephemeral_self_signed(&host_label, lan_ip) {
+            Ok((cc, pk)) => (
+                cc,
+                pk,
+                "ephemeral self-signed (accept browser cert once)".to_string(),
+            ),
             Err(e) => {
                 eprintln!("TLS self-signed cert error: {e}");
                 std::process::exit(1);
@@ -432,12 +381,19 @@ async fn main() {
         }
     };
 
-    let url = format!("https://{}:{}/#pair={pair_token}", host_label, handle.local_addr.port());
+    let url = format!(
+        "https://{}:{}/#pair={pair_token}",
+        host_label,
+        handle.local_addr.port()
+    );
     println!("\n=== Luciola Remote Web Host ===");
     println!("URL:         {url}");
-    println!("TLS:         {}", if self_signed { "ephemeral self-signed (accept browser cert once)" } else { "custom PEM certificate" });
+    println!("TLS:         {tls_mode}");
     println!("Permissions: ScreenRecording={} | Accessibility={}", screen_ok, hid_ok);
-    println!("Policy:      Fail-Closed ([y/N] local approval, starts ViewOnly, {}m idle shutdown)", args.idle_mins.max(1));
+    println!(
+        "Policy:      Fail-Closed ([y/N] local approval, starts ViewOnly, {}m idle shutdown)",
+        args.idle_mins.max(1)
+    );
     print_qr(&url);
     println!("Press Ctrl+C to stop.");
 
