@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::task::Waker;
 use std::time::Instant;
 
+use luciola::{LinkMetricsTracker, MediaDatagramQueue};
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tracing::warn;
@@ -157,8 +158,21 @@ pub(crate) struct Inner {
     /// "链路断开 → 退避重建"（T2 链路引导契约）。
     pub(crate) peer_close: AtomicBool,
     pub(crate) opened_total: AtomicU64,
+    /// P0（Critical）出站队列：会话控制帧、HID/Control 流。
     pub(crate) ctrl_tx: mpsc::Sender<Vec<u8>>,
+    /// P1（Interactive）出站队列：PTY 远程终端、Opus 语音流。
+    pub(crate) p1_tx: mpsc::Sender<Vec<u8>>,
+    /// P2（Media）有界 Drop-Oldest 出站队列：屏幕视频分片，拥塞或新关键帧时丢弃旧帧。
+    pub(crate) media_out: MediaDatagramQueue,
+    /// P3（Bulk）出站队列：普通数据流/大文件传输（默认兼容级别）。
     pub(crate) data_tx: mpsc::Sender<Vec<u8>>,
+    /// 入站不可靠媒体数据报通道（队列满即丢弃，绝不阻塞 reader_loop）。
+    pub(crate) media_in_tx: mpsc::Sender<(u32, Vec<u8>)>,
+    pub(crate) media_in_rx: AsyncMutex<Option<mpsc::Receiver<(u32, Vec<u8>)>>>,
+    /// 实时链路质量追踪器（RTT/抖动/队列深度，供 L2 编码器动态调码率）。
+    pub(crate) metrics: Arc<LinkMetricsTracker>,
+    /// 最近一次发出 PING 的 (nonce, sent_ms)，用于收到 PONG 时采样 RTT。
+    pub(crate) last_ping: StdMutex<Option<(u64, u64)>>,
     pub(crate) open_req_tx: mpsc::Sender<OpenRequest>,
     pub(crate) open_req_rx: AsyncMutex<Option<mpsc::Receiver<OpenRequest>>>,
     /// 会话终止原因；None = 存活。首次 terminate 生效（幂等）。
@@ -280,6 +294,15 @@ impl Inner {
         self.handle.spawn(async move {
             channel_forwarder(inner, ch_id, dead, staging, in_tx, term_rx).await;
         });
+    }
+
+    /// 返回指定优先级对应的可靠出站队列发送端（P2 媒体帧走专用 `media_out`）。
+    pub(crate) fn lane_tx(&self, priority: StreamPriority) -> mpsc::Sender<Vec<u8>> {
+        match priority {
+            StreamPriority::P0Critical => self.ctrl_tx.clone(),
+            StreamPriority::P1Interactive => self.p1_tx.clone(),
+            StreamPriority::P2Media | StreamPriority::P3Bulk => self.data_tx.clone(),
+        }
     }
 }
 

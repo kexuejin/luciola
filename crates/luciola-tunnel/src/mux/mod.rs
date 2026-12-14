@@ -45,8 +45,8 @@ mod tasks;
 
 pub use protocol::{
     decode_frame, encode_frame, AckStatus, CloseReason, DialTarget, Frame, MuxConfig, MuxError,
-    MuxStats, Role, HEADER_LEN, MAX_DATA_FRAME, T_ACK, T_CLOSE, T_DATA, T_DOPEN, T_EOF, T_OPEN,
-    T_PING, T_PONG, T_WINDOW,
+    MuxStats, Role, StreamPriority, HEADER_LEN, MAX_DATA_FRAME, T_ACK, T_CLOSE, T_DATA, T_DOPEN,
+    T_EOF, T_MEDIA, T_OPEN, T_PING, T_PONG, T_WINDOW,
 };
 pub(crate) use protocol::{encode_ack_payload, encode_open_payload, parse_open_target};
 pub use session::MuxSession;

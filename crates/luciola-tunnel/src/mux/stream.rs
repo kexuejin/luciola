@@ -27,6 +27,7 @@ pub struct MuxStream {
     rx: mpsc::Receiver<MuxInbound>,
     dead: Arc<AtomicBool>,
     flow: Arc<FlowState>,
+    priority: StreamPriority,
     data: PollSender<Vec<u8>>,
     read_buf: Option<(Vec<u8>, usize)>,
     read_state: ReadState,
@@ -41,6 +42,16 @@ impl MuxStream {
         rx: mpsc::Receiver<MuxInbound>,
         dead: Arc<AtomicBool>,
     ) -> Self {
+        Self::new_with_priority(ch_id, inner, rx, dead, StreamPriority::P3Bulk)
+    }
+
+    pub(crate) fn new_with_priority(
+        ch_id: u32,
+        inner: Arc<Inner>,
+        rx: mpsc::Receiver<MuxInbound>,
+        dead: Arc<AtomicBool>,
+        priority: StreamPriority,
+    ) -> Self {
         let flow = {
             let table = inner.table.lock().unwrap();
             table
@@ -49,19 +60,33 @@ impl MuxStream {
                 .map(|e| e.flow.clone())
                 .unwrap_or_else(FlowState::new)
         };
-        let data = PollSender::new(inner.data_tx.clone());
+        let data = PollSender::new(inner.lane_tx(priority));
         Self {
             ch_id,
             inner,
             rx,
             dead,
             flow,
+            priority,
             data,
             read_buf: None,
             read_state: ReadState::Running,
             write_eof: false,
             got_close: false,
         }
+    }
+
+    /// 动态调整此流后续出站帧的调度优先级（P0 Control/HID、P1 PTY、P3 Bulk）。
+    pub fn set_priority(&mut self, priority: StreamPriority) {
+        if self.priority != priority {
+            self.priority = priority;
+            self.data = PollSender::new(self.inner.lane_tx(priority));
+        }
+    }
+
+    /// 返回当前流的出站调度优先级。
+    pub fn priority(&self) -> StreamPriority {
+        self.priority
     }
 
     /// 通道 ID（奇数 = Initiator 发起，偶数 = Responder 发起的 remote forward；D8）。
@@ -245,22 +270,28 @@ impl AsyncWrite for MuxStream {
         Poll::Ready(Ok(()))
     }
 
-    fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         if this.write_eof {
             return Poll::Ready(Ok(()));
         }
-        this.write_eof = true;
         if this.dead.load(Ordering::SeqCst) {
+            this.write_eof = true;
             return Poll::Ready(Ok(()));
         }
-        let eof = encode_frame(T_EOF, this.ch_id, &[]);
-        if this.inner.ctrl_tx.try_send(eof.clone()).is_err() {
-            // 统一队列被 DATA 背压占满：延迟补发，半关闭帧不可丢（否则对端拷贝悬挂）。
-            debug!("queue full for ch {} EOF, deferring", this.ch_id);
-            this.inner.defer_ctrl(eof);
+        match this.data.poll_reserve(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(_)) => {
+                this.write_eof = true;
+                Poll::Ready(Ok(()))
+            }
+            Poll::Ready(Ok(())) => {
+                this.write_eof = true;
+                let eof = encode_frame(T_EOF, this.ch_id, &[]);
+                let _ = this.data.send_item(eof);
+                Poll::Ready(Ok(()))
+            }
         }
-        Poll::Ready(Ok(()))
     }
 }
 
@@ -275,9 +306,20 @@ impl Drop for MuxStream {
         // 而对端收到本端 CLOSE 后会抑制自己的 Drop —— 条目泄漏到 max_channels。
         remove_entry(&self.inner, self.ch_id, &self.dead, None);
         let close = encode_frame(T_CLOSE, self.ch_id, &[CloseReason::NORMAL]);
-        if self.inner.ctrl_tx.try_send(close.clone()).is_err() {
-            debug!("queue full for ch {} drop-CLOSE, deferring", self.ch_id);
-            self.inner.defer_ctrl(close);
+        // 走本流同一优先级队列，避免 CLOSE(NORMAL) 抢占同通道尚未发出的 DATA/EOF 帧。
+        let lane = self.inner.lane_tx(self.priority);
+        if let Err(mpsc::error::TrySendError::Full(frame)) = lane.try_send(close) {
+            debug!(
+                "queue full for ch {} drop-CLOSE, deferring on lane",
+                self.ch_id
+            );
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    let _ = lane.send(frame).await;
+                });
+            } else {
+                self.inner.defer_ctrl(frame);
+            }
         }
     }
 }

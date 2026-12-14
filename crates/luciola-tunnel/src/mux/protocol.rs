@@ -31,6 +31,8 @@ pub const T_PONG: u8 = 0x07;
 pub const T_WINDOW: u8 = 0x08;
 /// 数据报通道 OPEN（v2；payload 同 OPEN，ch_id 奇偶规则同 OPEN）。仅对 v2 对端发送。
 pub const T_DOPEN: u8 = 0x09;
+/// 不可靠/可丢旧帧媒体数据报（v2；payload = 媒体帧分片，不进入流控窗口、拥塞时 Drop-Oldest）。
+pub const T_MEDIA: u8 = 0x0A;
 
 /// OPEN_ACK status（§1.1）。
 pub struct AckStatus;
@@ -70,6 +72,21 @@ pub enum Role {
     Initiator,
     /// 接受方：分配偶数通道 ID（v2 起也可发 OPEN）。
     Responder,
+}
+
+/// Mux 出站四档静态调度优先级（防止大文件传输饿死远控交互与实时画面）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(u8)]
+pub enum StreamPriority {
+    /// P0（Critical）：会话控制信令、HID 键鼠输入、PING/PONG、PLI 关键帧请求。
+    P0Critical = 0,
+    /// P1（Interactive）：PTY 远程终端字节流、Opus 语音帧。
+    P1Interactive = 1,
+    /// P2（Media）：屏幕视频帧（可丢弃过期帧，Drop-Oldest）。
+    P2Media = 2,
+    /// P3（Bulk）：大文件传输、普通端口转发（默认兼容级别）。
+    #[default]
+    P3Bulk = 3,
 }
 
 /// 拨号目标：IP 字面量或主机名 + 端口（wire 上 host 是 utf8 文本，≤255 字节）。
@@ -351,6 +368,13 @@ pub enum Frame {
         /// 对端已消费的字节增量。
         delta: u32,
     },
+    /// 不可靠实时媒体数据报（v2，P2 Drop-Oldest）。
+    Media {
+        /// 媒体逻辑通道 ID（如屏幕显示流 ID）。
+        ch_id: u32,
+        /// 原始媒体分片载荷。
+        bytes: Vec<u8>,
+    },
 }
 
 /// 编码一帧。payload 不得超过 MAX_DATA_FRAME（DATA 分片在 poll_write 内完成）。
@@ -485,6 +509,10 @@ pub fn decode_frame(buf: &[u8]) -> Result<Frame, MuxError> {
                 delta: u32::from_be_bytes(payload.try_into().unwrap()),
             })
         }
+        T_MEDIA => Ok(Frame::Media {
+            ch_id,
+            bytes: payload.to_vec(),
+        }),
         other => proto_err(format!("unknown frame type {:#04x}", other)),
     }
 }

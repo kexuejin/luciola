@@ -24,6 +24,9 @@ pub use luciola_transfer as transfer;
 #[cfg(feature = "transfer")]
 pub mod transfer_driver;
 pub use proto::{ChannelType, RelayConfig, TraversalCandidates};
+pub use wan::{
+    LinkMetrics, LinkMetricsTracker, LinkPathKind, MediaCipher, MediaDatagram, MediaDatagramQueue,
+};
 
 mod engine;
 mod registry;

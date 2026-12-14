@@ -57,6 +57,9 @@ pub(crate) const KIND_DATA: u8 = 1;
 pub(crate) const KIND_ACK: u8 = 2;
 pub(crate) const KIND_PUNCH: u8 = 3;
 pub(crate) const KIND_CLOSE: u8 = 4;
+/// Unreliable, AEAD-encrypted real-time media datagram that bypasses ARQ
+/// retransmission and the ordered receive window.
+pub(crate) const KIND_MEDIA: u8 = 5;
 
 const PUNCH_INTERVAL: Duration = Duration::from_millis(50);
 const RETRANSMIT_INTERVAL: Duration = Duration::from_millis(200);
@@ -254,6 +257,11 @@ async fn drive(
                 };
                 last_peer_rx = Instant::now();
                 wake_probe_deadline = None;
+                // Unreliable media datagrams bypass ARQ ACK/seq tracking completely
+                // so media loss or reordering never triggers spurious fast-retransmit.
+                if kind == KIND_MEDIA {
+                    continue;
+                }
                 if kind == KIND_CLOSE {
                     // Do NOT break here: the marker can overtake DATA packets.
                     peer_final = Some(peer_final.map_or(seq, |f| f.max(seq)));

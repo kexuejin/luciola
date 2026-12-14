@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use luciola::link::secure::SecureStream;
+use luciola::{ChannelType, LinkMetrics, LinkMetricsTracker, LinkPathKind, MediaDatagramQueue};
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -27,14 +28,22 @@ impl MuxSession {
     /// 在 SecureStream 上启动 mux 会话（spec §2.2：非 async，内部 spawn 任务）。
     pub fn start(stream: SecureStream, role: Role, cfg: MuxConfig) -> Self {
         let cfg = cfg.sanitized();
+        let path_kind = match stream.channel_type() {
+            ChannelType::HolePunchedDirect => LinkPathKind::WanDirect,
+            ChannelType::RelayForwarded => LinkPathKind::WanRelay,
+            _ => LinkPathKind::LanDirect,
+        };
         let (recv, send) = stream.into_split();
         let ctrl_cap = cfg.max_channels.saturating_mul(4).max(1) + 32; // ≥ max×4+32（§1.4）
         let data_cap = (cfg.max_channels.saturating_mul(cfg.channel_queue_frames)).max(16);
-        // 单一 FIFO：OPEN/ACK/DATA/EOF/CLOSE 全部同队列，严格按入队顺序出队。
-        // 双队列时 writer 偏向 ctrl 会让 EOF/CLOSE 越过前面已排队的 DATA（重排）。
-        // 容量取两者最大：数据有突发空间；控制帧在满时走 defer_ctrl 延迟补发（不可丢）。
-        let (ctrl_tx, ctrl_rx) = mpsc::channel::<Vec<u8>>(ctrl_cap.max(data_cap));
-        let data_tx = ctrl_tx.clone();
+        // 四档优先级车道：P0(ctrl+HID)、P1(PTY/Audio)、P2(Media Drop-Oldest)、P3(Bulk)。
+        // 同通道的 DATA 与 EOF 走同一车道以严格保序；P0/P1/P2 抢占 P3 避免大文件传输饿死交互。
+        let (ctrl_tx, p0_rx) = mpsc::channel::<Vec<u8>>(ctrl_cap.max(64));
+        let (p1_tx, p1_rx) = mpsc::channel::<Vec<u8>>(data_cap.max(64));
+        let (data_tx, p3_rx) = mpsc::channel::<Vec<u8>>(data_cap.max(64));
+        let metrics = Arc::new(LinkMetricsTracker::new(path_kind));
+        let media_out = MediaDatagramQueue::new(64, true, Some(metrics.clone()));
+        let (media_in_tx, media_in_rx) = mpsc::channel::<(u32, Vec<u8>)>(128);
         let (req_tx, req_rx) = mpsc::channel::<OpenRequest>(cfg.max_channels.max(4));
         let (term, _) = watch::channel::<Option<u8>>(None);
         let inner = Arc::new(Inner {
@@ -48,7 +57,13 @@ impl MuxSession {
             peer_close: AtomicBool::new(false),
             opened_total: AtomicU64::new(0),
             ctrl_tx,
+            p1_tx,
+            media_out,
             data_tx,
+            media_in_tx,
+            media_in_rx: AsyncMutex::new(Some(media_in_rx)),
+            metrics,
+            last_ping: StdMutex::new(None),
             open_req_tx: req_tx,
             open_req_rx: AsyncMutex::new(Some(req_rx)),
             term,
@@ -69,7 +84,7 @@ impl MuxSession {
 
         let w_inner = inner.clone();
         let w_term = inner.term.subscribe();
-        tokio::spawn(async move { writer_loop(send, ctrl_rx, w_term, w_inner).await });
+        tokio::spawn(async move { writer_loop(send, p0_rx, p1_rx, p3_rx, w_term, w_inner).await });
 
         // v2 会话任务：keepalive（探测 + 周期 PING + 静默判定）与 idle reaper。
         let k_inner = inner.clone();
@@ -90,8 +105,61 @@ impl MuxSession {
     /// 超时 → 回收通道并补发 CLOSE(upstream_reset)；
     /// 终态非 0 ACK → Rejected（不补发 CLOSE）；会话死亡 → SessionClosed。
     pub async fn open(&self, target: DialTarget) -> Result<MuxStream, MuxError> {
+        self.open_with_priority(target, StreamPriority::P3Bulk).await
+    }
+
+    /// 按指定调度优先级打开一条流式通道（例如 Control/HID 用 P0，PTY 用 P1，文件用 P3）。
+    pub async fn open_with_priority(
+        &self,
+        target: DialTarget,
+        priority: StreamPriority,
+    ) -> Result<MuxStream, MuxError> {
         let (ch_id, in_rx, dead) = self.open_channel(target, ChanMode::Stream).await?;
-        Ok(MuxStream::new(ch_id, self.inner.clone(), in_rx, dead))
+        Ok(MuxStream::new_with_priority(
+            ch_id,
+            self.inner.clone(),
+            in_rx,
+            dead,
+            priority,
+        ))
+    }
+
+    /// 发送一帧不可靠/Drop-Oldest 实时媒体数据报（P2 优先级，不阻塞 P0/P1 且拥塞时丢弃旧帧）。
+    /// 返回本次入队触发丢弃的过期帧数量。
+    pub fn send_media_datagram(
+        &self,
+        ch_id: u32,
+        payload: &[u8],
+        is_keyframe: bool,
+    ) -> Result<usize, MuxError> {
+        if !self.inner.alive.load(Ordering::SeqCst) {
+            return Err(MuxError::SessionClosed);
+        }
+        if payload.len() > MAX_DATA_FRAME {
+            return Err(MuxError::DatagramTooLarge(payload.len()));
+        }
+        let frame = encode_frame(T_MEDIA, ch_id, payload);
+        Ok(self.inner.media_out.push(frame, is_keyframe))
+    }
+
+    /// 接收下一条不可靠媒体数据报 `(ch_id, payload)`；会话终止时返回 `None`。
+    pub async fn recv_media_datagram(&self) -> Option<(u32, Vec<u8>)> {
+        let mut term_rx = self.inner.term.subscribe();
+        if term_rx.borrow_and_update().is_some() {
+            return None;
+        }
+        let mut slot = self.inner.media_in_rx.lock().await;
+        let rx = slot.as_mut()?;
+        tokio::select! {
+            biased;
+            _ = term_rx.changed() => None,
+            item = rx.recv() => item,
+        }
+    }
+
+    /// 获取当前会话的实时链路质量快照（RTT/抖动/路径类型/媒体待发队列深度）。
+    pub fn link_metrics(&self) -> LinkMetrics {
+        self.inner.metrics.snapshot()
     }
 
     /// 打开一条数据报通道（v2 UDP 会话映射）：每个 DATA 帧携带一个 UDP 数据报。

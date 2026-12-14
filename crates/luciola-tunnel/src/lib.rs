@@ -34,8 +34,9 @@ pub use forward::{
 };
 pub use mux::{
     decode_frame, encode_frame, AckStatus, ChanMode, CloseReason, DialTarget, Frame, MuxConfig,
-    MuxDatagram, MuxError, MuxSession, MuxStats, OpenRequest, Role, HEADER_LEN, MAX_DATA_FRAME,
-    T_ACK, T_CLOSE, T_DATA, T_DOPEN, T_EOF, T_OPEN, T_PING, T_PONG, T_WINDOW,
+    MuxDatagram, MuxError, MuxSession, MuxStats, MuxStream, OpenRequest, Role, StreamPriority,
+    HEADER_LEN, MAX_DATA_FRAME, T_ACK, T_CLOSE, T_DATA, T_DOPEN, T_EOF, T_MEDIA, T_OPEN, T_PING,
+    T_PONG, T_WINDOW,
 };
 
 /// 面向 forward/FFI 层（T2/T3）的错误类型。

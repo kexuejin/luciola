@@ -18,6 +18,7 @@ mod bridge;
 mod edge;
 pub mod link;
 pub mod mailbox;
+pub mod media;
 pub mod pool;
 mod proxy;
 pub mod route;
@@ -25,6 +26,9 @@ mod signaling;
 mod udp;
 pub(crate) mod wake;
 
+pub use media::{
+    LinkMetrics, LinkMetricsTracker, LinkPathKind, MediaCipher, MediaDatagram, MediaDatagramQueue,
+};
 pub use route::{
     connect_with_overlay_policy, connect_with_policy, ConnectPolicyError, LanDialConfig,
     OverlayDialConfig, RoutePolicy,

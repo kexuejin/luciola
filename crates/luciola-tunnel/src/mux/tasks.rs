@@ -61,8 +61,22 @@ pub(crate) async fn handle_frame(inner: &Arc<Inner>, frame: Frame) -> Result<(),
             send_ctrl(inner, encode_frame(T_PONG, 0, &nonce.to_be_bytes()));
             Ok(())
         }
-        Frame::Pong { .. } => {
+        Frame::Pong { nonce } => {
             inner.set_peer_v2();
+            let sent_ms = {
+                let mut lp = inner.last_ping.lock().unwrap();
+                match *lp {
+                    Some((n, t)) if n == nonce => {
+                        *lp = None;
+                        Some(t)
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(t) = sent_ms {
+                let rtt = now_ms(inner.epoch).saturating_sub(t) as u32;
+                inner.metrics.record_rtt_ms(rtt.max(1));
+            }
             Ok(())
         }
         Frame::Window { ch_id, delta } => {
@@ -163,6 +177,14 @@ pub(crate) async fn handle_frame(inner: &Arc<Inner>, frame: Frame) -> Result<(),
             };
             if let Some(dead) = dead {
                 remove_entry(inner, ch_id, &dead, Some(MuxInbound::Close(reason)));
+            }
+            Ok(())
+        }
+        Frame::Media { ch_id, bytes } => {
+            inner.set_peer_v2();
+            if !bytes.is_empty() {
+                // 不可靠实时媒体帧：入站队列满直接丢弃，绝不阻塞 reader_loop。
+                let _ = inner.media_in_tx.try_send((ch_id, bytes));
             }
             Ok(())
         }
@@ -468,17 +490,18 @@ pub(crate) fn send_ctrl(inner: &Arc<Inner>, frame: Vec<u8>) {
 
 pub(crate) async fn writer_loop(
     mut send: SecureSendHalf,
-    mut frame_rx: mpsc::Receiver<Vec<u8>>,
+    mut p0_rx: mpsc::Receiver<Vec<u8>>,
+    mut p1_rx: mpsc::Receiver<Vec<u8>>,
+    mut p3_rx: mpsc::Receiver<Vec<u8>>,
     mut term_rx: watch::Receiver<Option<u8>>,
     inner: Arc<Inner>,
 ) {
     loop {
+        // 四档静态优先级严格抢占：终止 > P0(Critical) > P1(Interactive) > P2(Media Drop-Oldest) > P3(Bulk)
         tokio::select! {
             biased;
-            // 终止优先（先发终止原因帧再 shutdown）；其余帧严格 FIFO 出队
             res = term_rx.changed() => {
                 if res.is_ok() {
-                    // Ref<'_> 非 Send：先拷出原因再 await 写帧
                     let reason = *term_rx.borrow_and_update();
                     if let Some(reason) = reason {
                         let _ = send.send(&encode_frame(T_CLOSE, 0, &[reason])).await;
@@ -487,7 +510,31 @@ pub(crate) async fn writer_loop(
                 let _ = send.shutdown().await;
                 break;
             }
-            frame = frame_rx.recv() => match frame {
+            frame = p0_rx.recv() => match frame {
+                Some(bytes) => {
+                    if send.send(&bytes).await.is_err() {
+                        break;
+                    }
+                    inner.last_send_ms.store(now_ms(inner.epoch), Ordering::SeqCst);
+                }
+                None => break,
+            },
+            frame = p1_rx.recv() => match frame {
+                Some(bytes) => {
+                    if send.send(&bytes).await.is_err() {
+                        break;
+                    }
+                    inner.last_send_ms.store(now_ms(inner.epoch), Ordering::SeqCst);
+                }
+                None => break,
+            },
+            media = inner.media_out.pop() => {
+                if send.send(&media.payload).await.is_err() {
+                    break;
+                }
+                inner.last_send_ms.store(now_ms(inner.epoch), Ordering::SeqCst);
+            },
+            frame = p3_rx.recv() => match frame {
                 Some(bytes) => {
                     if send.send(&bytes).await.is_err() {
                         break;
@@ -539,6 +586,10 @@ pub(crate) async fn keepalive_loop(inner: Arc<Inner>, mut term_rx: watch::Receiv
 
 pub(crate) fn send_ping(inner: &Inner) {
     let nonce = inner.ping_counter.fetch_add(1, Ordering::SeqCst);
+    {
+        let mut lp = inner.last_ping.lock().unwrap();
+        *lp = Some((nonce, now_ms(inner.epoch)));
+    }
     let _ = inner
         .ctrl_tx
         .try_send(encode_frame(T_PING, 0, &nonce.to_be_bytes()));
