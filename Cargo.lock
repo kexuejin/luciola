@@ -856,6 +856,7 @@ dependencies = [
  "luciola-remote-proto",
  "luciola-remote-pty",
  "luciola-remote-screen",
+ "luciola-remote-uniffi",
  "luciola-remote-web",
  "luciola-tunnel",
  "thiserror 2.0.21",

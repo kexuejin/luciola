@@ -7,6 +7,8 @@
 
 #![deny(missing_docs)]
 
+pub mod native_host;
+
 pub use luciola_remote_proto as proto;
 #[cfg(feature = "hid")]
 pub use luciola_remote_hid as hid;
@@ -14,6 +16,10 @@ pub use luciola_remote_hid as hid;
 pub use luciola_remote_pty as pty;
 #[cfg(feature = "screen")]
 pub use luciola_remote_screen as screen;
+pub use native_host::{
+    NativeHostControlHandle, NativeRemoteHost, NativeRemoteHostConfig,
+    NATIVE_VIDEO_MEDIA_CHANNEL_ID,
+};
 
 use luciola::LinkMetrics;
 use luciola_remote_proto::{
@@ -25,7 +31,7 @@ use luciola_remote_proto::{
 use luciola_tunnel::{DialTarget, MuxError, MuxSession, MuxStream, StreamPriority};
 use std::io;
 use thiserror::Error;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Maximum accepted serialized byte length for a single P0 Control frame (256 KiB).
 pub const MAX_CONTROL_FRAME_BYTES: usize = 256 * 1024;
@@ -77,16 +83,21 @@ pub async fn open_remote_channel(
     .await
 }
 
-/// Send one [`ControlMessage`] over a P0 Control `MuxStream`.
-pub async fn send_control(stream: &mut MuxStream, msg: &ControlMessage) -> Result<(), RemoteError> {
+/// Send one [`ControlMessage`] over a P0 Control stream.
+pub async fn send_control<W: AsyncWrite + Unpin>(
+    stream: &mut W,
+    msg: &ControlMessage,
+) -> Result<(), RemoteError> {
     let bytes = encode_control(msg)?;
     stream.write_all(&bytes).await?;
     stream.flush().await?;
     Ok(())
 }
 
-/// Receive one [`ControlMessage`] from a P0 Control `MuxStream`.
-pub async fn recv_control(stream: &mut MuxStream) -> Result<Option<ControlMessage>, RemoteError> {
+/// Receive one [`ControlMessage`] from a P0 Control stream.
+pub async fn recv_control<R: AsyncRead + Unpin>(
+    stream: &mut R,
+) -> Result<Option<ControlMessage>, RemoteError> {
     let mut len_buf = [0u8; 4];
     match stream.read_exact(&mut len_buf).await {
         Ok(_) => {}
@@ -106,16 +117,21 @@ pub async fn recv_control(stream: &mut MuxStream) -> Result<Option<ControlMessag
     Ok(Some(decode_control(&frame)?))
 }
 
-/// Send one [`HidEvent`] over a P0 HID `MuxStream`.
-pub async fn send_hid(stream: &mut MuxStream, event: &HidEvent) -> Result<(), RemoteError> {
+/// Send one [`HidEvent`] over a P0 HID stream.
+pub async fn send_hid<W: AsyncWrite + Unpin>(
+    stream: &mut W,
+    event: &HidEvent,
+) -> Result<(), RemoteError> {
     let bytes = encode_hid(event)?;
     stream.write_all(&bytes).await?;
     stream.flush().await?;
     Ok(())
 }
 
-/// Receive one [`HidEvent`] from a P0 HID `MuxStream`.
-pub async fn recv_hid(stream: &mut MuxStream) -> Result<Option<HidEvent>, RemoteError> {
+/// Receive one [`HidEvent`] from a P0 HID stream.
+pub async fn recv_hid<R: AsyncRead + Unpin>(
+    stream: &mut R,
+) -> Result<Option<HidEvent>, RemoteError> {
     let mut len_buf = [0u8; 4];
     match stream.read_exact(&mut len_buf).await {
         Ok(_) => {}

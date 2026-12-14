@@ -31,3 +31,4 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros"] }
+luciola-remote-uniffi = { path = "../../bindings/luciola-remote-uniffi" }
