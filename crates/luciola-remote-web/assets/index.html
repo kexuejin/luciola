@@ -11,10 +11,11 @@
 </head>
 <body>
   <header class="floating-bar" id="floatingBar">
-    <div class="brand-status">
+    <button class="role-pill" id="btnRoleQuick" title="点击切换只读 / 交互控制">
       <span class="status-dot" id="statusDot"></span>
-      <span class="host-name" id="hostName">Luciola Host</span>
-    </div>
+      <span id="roleQuickLabel">只读</span>
+    </button>
+    <span class="host-name" id="hostName">Luciola Host</span>
     <div class="divider"></div>
     <div class="mode-switch" role="tablist">
       <button class="mode-btn active" id="btnDesktop">桌面</button>
@@ -23,12 +24,29 @@
     <span class="telemetry" id="telemetry"><strong>连接中</strong></span>
     <div class="divider"></div>
     <button class="icon-btn" id="btnIme" title="中文直输 (TextCommit)"><span style="font-size:12px;font-weight:600;">中</span></button>
+    <button class="icon-btn" id="btnClip" title="粘贴手机剪贴板到远端">📋</button>
     <button class="icon-btn" id="btnDock" title="触控快捷栏">⌨</button>
-    <button class="icon-btn" id="btnMenu" title="设置">⋯</button>
+    <button class="icon-btn" id="btnFullscreen" title="全屏 / 退出全屏">⛶</button>
+    <button class="icon-btn" id="btnMenu" title="设置与遥测">⋯</button>
+    <button class="icon-btn" id="btnCollapseBar" title="收起顶栏为悬浮球">▴</button>
     <button class="icon-btn danger" id="btnDisconnect" title="断开">⏻</button>
   </header>
 
+  <button class="floating-fab" id="floatingFab" title="展开工具栏（可拖动）">
+    <span class="status-dot" id="fabDot"></span>
+    <span style="font-size:13px;line-height:1;">☰</span>
+  </button>
+
   <aside class="popover" id="popover">
+    <div class="pop-section">
+      <div class="pop-label"><span>实时状态</span><span id="popHostLabel">-</span></div>
+      <div class="pop-stats">
+        <div class="stat-cell"><span>帧率</span><strong id="statFps">-</strong></div>
+        <div class="stat-cell"><span>编码</span><strong id="statCodec">-</strong></div>
+        <div class="stat-cell"><span>分辨率</span><strong id="statRes">-</strong></div>
+        <div class="stat-cell"><span>缩放</span><strong id="statZoom">1.0×</strong></div>
+      </div>
+    </div>
     <div class="pop-section">
       <div class="pop-label"><span>权限模式</span><span id="roleBadge">ViewOnly</span></div>
       <div class="seg-grid">
@@ -37,35 +55,80 @@
       </div>
     </div>
     <div class="pop-section">
+      <div class="pop-label"><span>画面与快捷操作</span></div>
+      <div class="seg-grid-3">
+        <button class="chip-btn center selected" id="btnFitMode"><span class="chip-title">适应屏幕</span></button>
+        <button class="chip-btn center" id="btnRefreshFrame"><span class="chip-title">刷新画面</span></button>
+        <button class="chip-btn center" id="btnPopCollapse"><span class="chip-title">收起顶栏</span></button>
+      </div>
+    </div>
+    <div class="pop-section">
       <div class="pop-label"><span>显示器</span></div>
       <div class="seg-grid" id="displayGrid"></div>
     </div>
+    <div class="pop-section pwa-hint hidden" id="pwaHint">
+      提示：在浏览器分享菜单中选择「添加到主屏幕」，再次打开可隐藏地址栏获得真全屏视野。
+    </div>
   </aside>
+
+  <div class="reconnect-banner hidden" id="reconnectBanner">
+    <span id="reconnectText">正在自动重连...</span>
+    <button class="reconnect-now" id="btnReconnectNow">立即重连</button>
+  </div>
 
   <main class="stage">
     <section class="view-layer" id="desktop-view">
       <div class="canvas-frame" id="canvasFrame">
         <canvas id="desktop-canvas" width="1280" height="720"></canvas>
+        <div class="canvas-loading" id="canvasLoading">正在拉取首帧画面…</div>
       </div>
     </section>
     <section class="view-layer hidden" id="terminal-view">
       <div class="term-window">
         <div class="term-header">
-          <span>luciola-remote-pty · session #1</span>
-          <span style="color:var(--mint);">视频流已暂停</span>
+          <span id="termSessionLabel">luciola-remote-pty · 连接中</span>
+          <span style="color:var(--mint);">独立后台 Shell</span>
         </div>
         <div id="term-container"></div>
+        <div class="term-input-bar">
+          <div class="term-quick">
+            <button class="term-key" data-tctrl="C" title="发送 Ctrl+C 中断">^C</button>
+            <button class="term-key" data-tkey="Tab">Tab</button>
+            <button class="term-key" data-tkey="ArrowUp">↑</button>
+            <button class="term-key" data-tkey="ArrowDown">↓</button>
+          </div>
+          <input class="term-input" id="termInput" placeholder="输入命令，回车执行..." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" />
+          <button class="term-send" id="termSend">运行</button>
+        </div>
       </div>
     </section>
   </main>
 
   <div class="ime-bar" id="imeBar">
-    <input id="imeInput" placeholder="输入中文或短语，回车经 TextCommit 直发远端..." />
+    <input id="imeInput" placeholder="输入中文或英文，回车直接发送到远端..." enterkeyhint="send" />
     <button class="ime-send" id="imeSend">发送</button>
   </div>
 
   <footer class="touch-dock collapsed" id="touchDock">
-    <button class="key-cap" id="touchModeBtn">直触</button>
+    <button class="key-cap mode-direct" id="touchModeBtn" title="切换触控模式：直触 / 触控板 / 平移">直触</button>
+    <span class="dock-sep"></span>
+    <button class="key-cap" data-mouse="left">左键</button>
+    <button class="key-cap" data-mouse="right">右键</button>
+    <button class="key-cap" data-scroll="up">滚↑</button>
+    <button class="key-cap" data-scroll="down">滚↓</button>
+    <span class="dock-sep"></span>
+    <button class="key-cap" data-mod="8">⌘</button>
+    <button class="key-cap" data-mod="1">Ctrl</button>
+    <button class="key-cap" data-mod="4">Alt</button>
+    <button class="key-cap" data-mod="2">Shift</button>
+    <span class="dock-sep"></span>
+    <button class="key-cap" data-combo="KeyC:8">复制</button>
+    <button class="key-cap" data-combo="KeyV:8">粘贴</button>
+    <button class="key-cap" data-combo="KeyZ:8">撤销</button>
+    <button class="key-cap" data-combo="Tab:8">切窗</button>
+    <span class="dock-sep"></span>
+    <button class="key-cap" data-code="Enter">↵</button>
+    <button class="key-cap" data-code="Backspace">⌫</button>
     <button class="key-cap" data-code="Escape">Esc</button>
     <button class="key-cap" data-code="Tab">Tab</button>
     <button class="key-cap" data-code="ArrowLeft">←</button>
@@ -74,11 +137,43 @@
     <button class="key-cap" data-code="ArrowRight">→</button>
   </footer>
 
+  <div class="auth-overlay hidden" id="authOverlay">
+    <div class="auth-card">
+      <div class="auth-title" id="authTitle">需要配对认证</div>
+      <div class="auth-desc" id="authDesc">点击下方按钮即可直接向主机发起配对申请，在主机端确认后自动进入。</div>
+      <div class="auth-actions">
+        <button class="auth-btn primary" id="btnRetryPair">向主机申请配对</button>
+        <button class="auth-btn" id="btnReconnect">书签重连</button>
+      </div>
+      <details class="auth-advanced">
+        <summary>手动粘贴配对码 / 链接（可选）</summary>
+        <input class="auth-input" id="pairTokenInput" placeholder="可选：粘贴配对码或 https://.../#pair=..." autocomplete="off" autocapitalize="off" spellcheck="false" />
+      </details>
+      <div class="auth-footer">
+        <span id="authKeyId">key: -</span>
+        <button class="auth-link" id="btnResetKey">重置本机密钥</button>
+      </div>
+    </div>
+  </div>
+
+  <button class="zoom-pill hidden" id="zoomBadge" title="点击重置缩放">1.0×</button>
+  <div class="touch-ripple" id="touchRipple"></div>
   <div class="toast" id="toast"></div>
 
   <script type="module">
     import { bootstrapRemoteWeb } from '/app.js';
     const toastEl = document.getElementById('toast');
+    const authOverlay = document.getElementById('authOverlay');
+    const authTitle = document.getElementById('authTitle');
+    const authDesc = document.getElementById('authDesc');
+    const authKeyId = document.getElementById('authKeyId');
+    const pairTokenInput = document.getElementById('pairTokenInput');
+    const reconnectBanner = document.getElementById('reconnectBanner');
+    const reconnectText = document.getElementById('reconnectText');
+    const zoomBadge = document.getElementById('zoomBadge');
+    const popover = document.getElementById('popover');
+    const rippleEl = document.getElementById('touchRipple');
+
     let toastTimer = null;
     const showToast = (m) => {
       toastEl.textContent = m;
@@ -87,17 +182,125 @@
       toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
     };
 
-    document.getElementById('hostName').textContent = location.hostname || 'Luciola Host';
+    const hostLabel = location.hostname || 'Luciola Host';
+    document.getElementById('hostName').textContent = hostLabel;
+    document.getElementById('popHostLabel').textContent = hostLabel;
+
+    // Show PWA fullscreen hint on mobile browsers not already in standalone mode.
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    if (isTouchDevice && !isStandalone) {
+      document.getElementById('pwaHint').classList.remove('hidden');
+    }
+
+    // Track virtual keyboard height via visualViewport so IME bar & touch dock never get covered.
+    const syncKeyboardOffset = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      const offset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      document.documentElement.style.setProperty('--kb-offset', `${offset}px`);
+    };
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncKeyboardOffset);
+      window.visualViewport.addEventListener('scroll', syncKeyboardOffset);
+    }
+
+    const canvasLoading = document.getElementById('canvasLoading');
+    const termSessionLabel = document.getElementById('termSessionLabel');
+    let activeView = 'desktop';
+    let wakeLock = null;
+    const acquireWakeLock = async () => {
+      try {
+        if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeLock = null; });
+        }
+      } catch {}
+    };
+    const releaseWakeLock = async () => {
+      try { await wakeLock?.release(); } catch {}
+      wakeLock = null;
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') acquireWakeLock();
+    });
+
     const session = await bootstrapRemoteWeb({
       canvas: document.getElementById('desktop-canvas'),
       imeInput: document.getElementById('imeInput'),
       termContainer: document.getElementById('term-container'),
-      onStatus: ({ fps, codec }) => {
+      onPtySessionChange: (sid) => {
+        termSessionLabel.textContent = `luciola-remote-pty · session #${sid}`;
+      },
+      onStatus: ({ fps, codec, width, height }) => {
         document.getElementById('telemetry').innerHTML = `<strong>${fps}fps</strong> · ${codec}`;
+        document.getElementById('statFps').textContent = `${fps}`;
+        document.getElementById('statCodec').textContent = codec || '-';
+        if (width && height) {
+          document.getElementById('statRes').textContent = `${width}×${height}`;
+          canvasLoading.classList.add('hidden');
+        }
+      },
+      onZoomChange: (scale) => {
+        document.getElementById('statZoom').textContent = `${scale.toFixed(1)}×`;
+        if (scale > 1.02) {
+          zoomBadge.textContent = `${scale.toFixed(1)}× · 重置`;
+          zoomBadge.classList.remove('hidden');
+        } else {
+          zoomBadge.classList.add('hidden');
+        }
+      },
+      onModifiersChange: (mask) => {
+        document.querySelectorAll('[data-mod]').forEach((btn) => {
+          const bit = Number(btn.dataset.mod);
+          btn.classList.toggle('mod-active', (mask & bit) !== 0);
+        });
+      },
+      onGestureFeedback: ({ kind, x, y }) => {
+        if (kind === 'right_click') {
+          rippleEl.style.left = `${x}px`;
+          rippleEl.style.top = `${y}px`;
+          rippleEl.classList.remove('animate');
+          void rippleEl.offsetWidth;
+          rippleEl.classList.add('animate');
+        }
+      },
+      onAuthState: ({ state, reason, keyId }) => {
+        if (keyId) authKeyId.textContent = `key: ${keyId}`;
+        if (state === 'authenticated') {
+          authOverlay.classList.add('hidden');
+          reconnectBanner.classList.add('hidden');
+          acquireWakeLock();
+          return;
+        }
+        if (state === 'disconnected' || state === 'denied') {
+          releaseWakeLock();
+        }
+        if (state === 'reconnecting') {
+          authOverlay.classList.add('hidden');
+          reconnectText.textContent = reason;
+          reconnectBanner.classList.remove('hidden');
+          return;
+        }
+        reconnectBanner.classList.add('hidden');
+        if (state === 'waiting_approval') {
+          authTitle.textContent = '等待主机确认配对';
+          authDesc.textContent = reason;
+          authOverlay.classList.remove('hidden');
+          return;
+        }
+        if (state === 'denied' || state === 'disconnected') {
+          authTitle.textContent = state === 'denied' ? '认证未通过' : '连接已断开';
+          authDesc.textContent = reason;
+          authOverlay.classList.remove('hidden');
+        }
       },
       onRoleChange: (role, displays) => {
         const isInt = role === 'interactive';
         document.getElementById('statusDot').classList.toggle('interactive', isInt);
+        document.getElementById('fabDot').classList.toggle('interactive', isInt);
+        document.getElementById('btnRoleQuick').classList.toggle('interactive', isInt);
+        document.getElementById('roleQuickLabel').textContent = isInt ? '控屏' : '只读';
         document.getElementById('canvasFrame').classList.toggle('interactive-glow', isInt);
         document.getElementById('roleBadge').textContent = isInt ? 'Interactive' : 'ViewOnly';
         document.getElementById('roleView').classList.toggle('selected', !isInt);
@@ -121,7 +324,29 @@
       onNotice: showToast,
     });
 
+    const termInput = document.getElementById('termInput');
+    session.terminal.bindInput(termInput);
+    const runTermCommand = () => {
+      session.terminal.sendText(termInput.value, true);
+      termInput.value = '';
+      termInput.focus();
+    };
+    document.getElementById('termSend').onclick = runTermCommand;
+    termInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        runTermCommand();
+      }
+    });
+    document.querySelectorAll('[data-tctrl]').forEach((btn) => {
+      btn.onclick = () => session.terminal.sendCtrlChar(btn.dataset.tctrl);
+    });
+    document.querySelectorAll('[data-tkey]').forEach((btn) => {
+      btn.onclick = () => session.terminal.sendKey(btn.dataset.tkey);
+    });
+
     const switchView = (view) => {
+      activeView = view;
       document.getElementById('desktop-view').classList.toggle('hidden', view !== 'desktop');
       document.getElementById('terminal-view').classList.toggle('hidden', view !== 'terminal');
       document.getElementById('btnDesktop').classList.toggle('active', view === 'desktop');
@@ -133,22 +358,198 @@
     };
     document.getElementById('btnDesktop').onclick = () => switchView('desktop');
     document.getElementById('btnTerminal').onclick = () => switchView('terminal');
-    document.getElementById('btnMenu').onclick = () => document.getElementById('popover').classList.toggle('open');
-    document.getElementById('btnDock').onclick = () => document.getElementById('touchDock').classList.toggle('collapsed');
-    document.getElementById('btnIme').onclick = () => {
-      const open = document.getElementById('imeBar').classList.toggle('open');
-      if (open) document.getElementById('imeInput').focus();
+    document.getElementById('btnMenu').onclick = () => popover.classList.toggle('open');
+    document.getElementById('btnDock').onclick = () => {
+      const collapsed = document.getElementById('touchDock').classList.toggle('collapsed');
+      document.getElementById('btnDock').classList.toggle('active', !collapsed);
     };
-    document.getElementById('imeSend').onclick = () => {
-      const inp = document.getElementById('imeInput');
-      session.input.commitText(inp.value);
-      inp.value = '';
+
+    // Quick 1-tap role toggle in top bar.
+    document.getElementById('btnRoleQuick').onclick = () => {
+      const next = session.getRole() === 'interactive' ? 'view_only' : 'interactive';
+      session.requestRole(next);
     };
     document.getElementById('roleView').onclick = () => session.requestRole('view_only');
     document.getElementById('roleInteractive').onclick = () => session.requestRole('interactive');
+
+    // Collapsible floating bar + draggable edge-snapping FAB.
+    const setBarCollapsed = (collapsed) => {
+      document.body.classList.toggle('bar-collapsed', collapsed);
+      if (collapsed) popover.classList.remove('open');
+    };
+    document.getElementById('btnCollapseBar').onclick = () => setBarCollapsed(true);
+    document.getElementById('btnPopCollapse').onclick = () => setBarCollapsed(true);
+
+    const fab = document.getElementById('floatingFab');
+    let fabDrag = null;
+    fab.addEventListener('pointerdown', (e) => {
+      fab.setPointerCapture(e.pointerId);
+      const rect = fab.getBoundingClientRect();
+      fabDrag = { startX: e.clientX, startY: e.clientY, origX: rect.left, origY: rect.top, moved: false };
+    });
+    fab.addEventListener('pointermove', (e) => {
+      if (!fabDrag) return;
+      const dx = e.clientX - fabDrag.startX;
+      const dy = e.clientY - fabDrag.startY;
+      if (Math.hypot(dx, dy) > 6) fabDrag.moved = true;
+      if (!fabDrag.moved) return;
+      const x = Math.max(8, Math.min(window.innerWidth - 50, fabDrag.origX + dx));
+      const y = Math.max(8, Math.min(window.innerHeight - 50, fabDrag.origY + dy));
+      fab.style.left = `${x}px`;
+      fab.style.top = `${y}px`;
+      fab.style.right = 'auto';
+    });
+    fab.addEventListener('pointerup', () => {
+      if (!fabDrag) return;
+      const wasMoved = fabDrag.moved;
+      fabDrag = null;
+      if (wasMoved) {
+        const rect = fab.getBoundingClientRect();
+        const snapRight = rect.left + rect.width / 2 > window.innerWidth / 2;
+        fab.style.left = snapRight ? 'auto' : '10px';
+        fab.style.right = snapRight ? '10px' : 'auto';
+      } else {
+        setBarCollapsed(false);
+      }
+    });
+
+    // Fullscreen + optional landscape orientation hint.
+    document.getElementById('btnFullscreen').onclick = async () => {
+      if (!document.fullscreenElement) {
+        try {
+          await document.documentElement.requestFullscreen();
+          try { await screen.orientation?.lock?.('landscape'); } catch {}
+          setBarCollapsed(true);
+        } catch {
+          setBarCollapsed(true);
+          showToast('已收起顶栏；iOS 可通过「添加到主屏幕」开启真全屏');
+        }
+      } else {
+        try { await document.exitFullscreen(); } catch {}
+        setBarCollapsed(false);
+      }
+    };
+
+    // Fit mode toggle (contain vs cover) & keyframe refresh.
+    const btnFitMode = document.getElementById('btnFitMode');
+    btnFitMode.onclick = () => {
+      const cover = document.body.classList.toggle('fit-cover');
+      btnFitMode.querySelector('.chip-title').textContent = cover ? '填满视野' : '适应屏幕';
+      showToast(cover ? '已切换为填满视野模式' : '已切换为适应屏幕模式');
+    };
+    document.getElementById('btnRefreshFrame').onclick = () => session.requestKeyframe();
+
+    // IME bar: toggle, button send, and Enter key send.
+    const imeInput = document.getElementById('imeInput');
+    const sendImeValue = () => {
+      const val = imeInput.value;
+      if (!val) return;
+      if (!session.input.commitText(val)) {
+        showToast('请先切换为「控屏」模式再发送文字');
+        return;
+      }
+      imeInput.value = '';
+    };
+    document.getElementById('btnIme').onclick = () => {
+      const open = document.getElementById('imeBar').classList.toggle('open');
+      document.getElementById('btnIme').classList.toggle('active', open);
+      if (open) imeInput.focus();
+    };
+    document.getElementById('imeSend').onclick = sendImeValue;
+    imeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        sendImeValue();
+      }
+    });
+
+    // Clipboard 1-tap paste.
+    document.getElementById('btnClip').onclick = () => session.pasteClipboard();
+
+    // Disconnect / reconnect / pair / reset.
     document.getElementById('btnDisconnect').onclick = () => session.disconnect();
+    document.getElementById('btnReconnect').onclick = () => session.reconnect();
+    document.getElementById('btnReconnectNow').onclick = () => session.reconnect();
+    document.getElementById('btnRetryPair').onclick = () => {
+      session.requestPair(pairTokenInput.value.trim());
+    };
+    document.getElementById('btnResetKey').onclick = () => session.resetIdentity();
+    zoomBadge.onclick = () => session.input.resetZoom();
+
+    // Touch mode cycle: direct -> trackpad -> pan.
+    const TOUCH_MODES = [
+      { id: 'direct', label: '直触', cls: 'mode-direct', tip: '直触模式：轻点左键，长按/双指轻点右键，双指滑滚轮' },
+      { id: 'trackpad', label: '触控板', cls: 'mode-trackpad', tip: '触控板模式：单指移光标，轻点左键，双击按住拖拽，双指轻点右键' },
+      { id: 'pan', label: '平移', cls: 'mode-pan', tip: '平移模式：单指自由拖动画布，双击快速缩放' },
+    ];
+    let touchModeIdx = 0;
+    const touchModeBtn = document.getElementById('touchModeBtn');
+    touchModeBtn.onclick = () => {
+      touchModeIdx = (touchModeIdx + 1) % TOUCH_MODES.length;
+      const m = TOUCH_MODES[touchModeIdx];
+      session.input.setTouchMode(m.id);
+      touchModeBtn.textContent = m.label;
+      touchModeBtn.className = `key-cap ${m.cls}`;
+      showToast(m.tip);
+    };
+
+    // Touch dock mouse, scroll, sticky modifiers, combos, and named keys.
+    const requireInteractive = () => {
+      if (session.getRole() !== 'interactive') {
+        showToast('当前为只读模式，请先点左上角切到「控屏」');
+        return false;
+      }
+      return true;
+    };
+    document.querySelectorAll('[data-mouse]').forEach((btn) => {
+      btn.onclick = () => { if (requireInteractive()) session.input.clickButton(btn.dataset.mouse); };
+    });
+    document.querySelectorAll('[data-scroll]').forEach((btn) => {
+      btn.onclick = () => {
+        if (!requireInteractive()) return;
+        session.input.scrollStep(0, btn.dataset.scroll === 'up' ? 120 : -120);
+      };
+    });
+    document.querySelectorAll('[data-mod]').forEach((btn) => {
+      btn.onclick = () => {
+        if (!requireInteractive()) return;
+        session.input.toggleModifier(Number(btn.dataset.mod));
+      };
+    });
+    document.querySelectorAll('[data-combo]').forEach((btn) => {
+      btn.onclick = () => {
+        if (!requireInteractive()) return;
+        const [code, mod] = btn.dataset.combo.split(':');
+        session.input.sendNamedKey(code, Number(mod) || 0);
+      };
+    });
     document.querySelectorAll('[data-code]').forEach((btn) => {
-      btn.onclick = () => session.input.sendNamedKey(btn.dataset.code);
+      btn.onclick = () => {
+        if (activeView === 'terminal') {
+          session.terminal.sendKey(btn.dataset.code, session.input.stickyMods);
+          session.input.clearModifiers();
+          return;
+        }
+        if (requireInteractive()) session.input.sendNamedKey(btn.dataset.code);
+      };
+    });
+
+    // Gentle one-time nudge when tapping desktop canvas in ViewOnly mode.
+    let viewOnlyTapHintShown = false;
+    let viewOnlyTapCount = 0;
+    document.getElementById('desktop-canvas').addEventListener('click', () => {
+      if (session.getRole() === 'view_only' && !viewOnlyTapHintShown) {
+        viewOnlyTapCount += 1;
+        if (viewOnlyTapCount >= 2) {
+          viewOnlyTapHintShown = true;
+          showToast('当前为只读模式，点左上角「只读」可切换控屏');
+        }
+      }
+    });
+
+    // Close popover when clicking outside on the stage.
+    document.querySelector('.stage').addEventListener('pointerdown', () => {
+      popover.classList.remove('open');
     });
   </script>
 </body>

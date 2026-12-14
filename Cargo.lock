@@ -913,6 +913,7 @@ dependencies = [
 name = "luciola-remote-web"
 version = "0.18.1"
 dependencies = [
+ "ed25519-dalek",
  "futures-util",
  "luciola-remote-hid",
  "luciola-remote-proto",
@@ -925,12 +926,14 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

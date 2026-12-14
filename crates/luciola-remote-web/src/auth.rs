@@ -1,12 +1,21 @@
 use rand::RngCore;
 use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_FIXED};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 struct EphemeralToken {
     value: String,
     expires_at: Instant,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PersistedBrowser {
+    key_id: String,
+    sec1_pub_b64url: String,
+    label: String,
 }
 
 /// Trusted paired browser record holding an uncompressed 65-byte SEC1 P-256 public key.
@@ -25,6 +34,7 @@ pub struct TrustedBrowser {
 pub struct WebAuthStore {
     active_token: Mutex<Option<EphemeralToken>>,
     trusted: Mutex<HashMap<String, TrustedBrowser>>,
+    persist_path: Option<PathBuf>,
 }
 
 impl Default for WebAuthStore {
@@ -34,11 +44,76 @@ impl Default for WebAuthStore {
 }
 
 impl WebAuthStore {
-    /// Create an empty authentication store (no trusted browsers, no active token).
+    /// Create an empty in-memory authentication store (no trusted browsers, no active token).
     pub fn new() -> Self {
         Self {
             active_token: Mutex::new(None),
             trusted: Mutex::new(HashMap::new()),
+            persist_path: None,
+        }
+    }
+
+    /// Create a persistent authentication store backed by a `0600` JSON file.
+    ///
+    /// Existing paired browsers are loaded on startup so restarts never force re-pairing.
+    pub fn with_persistence(path: impl Into<PathBuf>) -> Result<Self, String> {
+        let path = path.into();
+        let mut map = HashMap::new();
+        if path.exists() {
+            let raw = std::fs::read_to_string(&path)
+                .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+            let records: Vec<PersistedBrowser> = serde_json::from_str(&raw)
+                .map_err(|e| format!("failed to parse {}: {e}", path.display()))?;
+            for rec in records {
+                if let Some(bytes) = b64url_decode(&rec.sec1_pub_b64url) {
+                    if bytes.len() == 65 && bytes[0] == 0x04 {
+                        let mut sec1 = [0u8; 65];
+                        sec1.copy_from_slice(&bytes);
+                        map.insert(
+                            rec.key_id.clone(),
+                            TrustedBrowser {
+                                key_id: rec.key_id,
+                                sec1_uncompressed_pub: sec1,
+                                label: rec.label,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            active_token: Mutex::new(None),
+            trusted: Mutex::new(map),
+            persist_path: Some(path),
+        })
+    }
+
+    fn persist_snapshot(&self, map: &HashMap<String, TrustedBrowser>) {
+        let Some(path) = &self.persist_path else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let records: Vec<PersistedBrowser> = map
+            .values()
+            .map(|b| PersistedBrowser {
+                key_id: b.key_id.clone(),
+                sec1_pub_b64url: b64url_encode(&b.sec1_uncompressed_pub),
+                label: b.label.clone(),
+            })
+            .collect();
+        let Ok(json) = serde_json::to_string_pretty(&records) else {
+            return;
+        };
+        let tmp_path = path.with_extension("json.tmp");
+        if std::fs::write(&tmp_path, json).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+            }
+            let _ = std::fs::rename(&tmp_path, path);
         }
     }
 
@@ -54,6 +129,18 @@ impl WebAuthStore {
             });
         }
         token
+    }
+
+    /// Check whether a pairing token matches the active token and has not expired,
+    /// without burning it yet.
+    pub fn verify_pair_token(&self, candidate: &str) -> bool {
+        let Ok(guard) = self.active_token.lock() else {
+            return false;
+        };
+        guard.as_ref().is_some_and(|t| {
+            constant_time_eq(t.value.as_bytes(), candidate.as_bytes())
+                && Instant::now() <= t.expires_at
+        })
     }
 
     /// Verify and immediately burn the single-use pairing token.
@@ -112,6 +199,7 @@ impl WebAuthStore {
                     label,
                 },
             );
+            self.persist_snapshot(&map);
         }
         Ok(())
     }
@@ -126,10 +214,14 @@ impl WebAuthStore {
 
     /// Revoke a paired browser by `key_id`.
     pub fn revoke_browser(&self, key_id: &str) -> bool {
-        self.trusted
-            .lock()
-            .map(|mut m| m.remove(key_id).is_some())
-            .unwrap_or(false)
+        if let Ok(mut map) = self.trusted.lock() {
+            let removed = map.remove(key_id).is_some();
+            if removed {
+                self.persist_snapshot(&map);
+            }
+            return removed;
+        }
+        false
     }
 
     /// Verify a browser's IEEE P1363 64-byte `(r || s)` ECDSA P-256 signature over `nonce`.
@@ -265,5 +357,51 @@ mod tests {
         assert!(!store.verify_challenge("br-01", "wrong-nonce", &sig_b64));
         assert!(store.revoke_browser("br-01"));
         assert!(!store.verify_challenge("br-01", nonce, &sig_b64));
+    }
+
+    #[test]
+    fn trusted_browsers_persist_across_restart_and_revoke() {
+        let dir = std::env::temp_dir().join(format!(
+            "luciola_auth_persist_{}_{}",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        let path = dir.join("trusted_browsers.json");
+
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let kp = EcdsaKeyPair::from_pkcs8(
+            &ECDSA_P256_SHA256_FIXED_SIGNING,
+            pkcs8.as_ref(),
+            &rng,
+        )
+        .unwrap();
+        let pub_bytes = kp.public_key().as_ref();
+        let jwk = serde_json::json!({
+            "kty": "EC",
+            "crv": "P-256",
+            "x": b64url_encode(&pub_bytes[1..33]),
+            "y": b64url_encode(&pub_bytes[33..65]),
+        });
+        let nonce = "persist-nonce-999";
+        let sig_b64 = b64url_encode(kp.sign(&rng, nonce.as_bytes()).unwrap().as_ref());
+
+        let store1 = WebAuthStore::with_persistence(&path).unwrap();
+        store1
+            .trust_browser_jwk("phone-01".into(), &jwk, "iPhone Safari".into())
+            .unwrap();
+        drop(store1);
+
+        let store2 = WebAuthStore::with_persistence(&path).unwrap();
+        assert_eq!(store2.list_trusted().len(), 1);
+        assert!(store2.verify_challenge("phone-01", nonce, &sig_b64));
+        assert!(store2.revoke_browser("phone-01"));
+        drop(store2);
+
+        let store3 = WebAuthStore::with_persistence(&path).unwrap();
+        assert!(store3.list_trusted().is_empty());
+        assert!(!store3.verify_challenge("phone-01", nonce, &sig_b64));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

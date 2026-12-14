@@ -22,6 +22,9 @@ use tokio::sync::mpsc;
 /// Default grace period before reaping orphaned PTY shells after disconnect (60s).
 pub const DEFAULT_DISCONNECT_GRACE: Duration = Duration::from_secs(60);
 
+/// Maximum allowed wire payload size for one framed PTY message (1 MiB).
+pub const MAX_PTY_FRAME_BYTES: usize = 1024 * 1024;
+
 /// PTY host/client errors.
 #[derive(Debug, Error)]
 pub enum PtyError {
@@ -372,6 +375,11 @@ pub async fn read_pty_frame<R: AsyncRead + Unpin>(
         Err(e) => return Err(PtyError::Io(e)),
     }
     let payload_len = u32::from_be_bytes([header[5], header[6], header[7], header[8]]) as usize;
+    if payload_len > MAX_PTY_FRAME_BYTES {
+        return Err(PtyError::Proto(luciola_remote_proto::ProtoError::Malformed(
+            format!("pty frame payload {payload_len} exceeds limit {MAX_PTY_FRAME_BYTES}"),
+        )));
+    }
     let mut frame = Vec::with_capacity(9 + payload_len);
     frame.extend_from_slice(&header);
     frame.resize(9 + payload_len, 0);

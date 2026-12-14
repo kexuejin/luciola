@@ -419,10 +419,32 @@ pub(crate) async fn http_request(
     }
     req.push_str("\r\n");
 
-    let tcp = tokio::time::timeout(HTTP_TIMEOUT, TcpStream::connect(&addr))
+    let mut addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(HTTP_TIMEOUT, tokio::net::lookup_host(&addr))
         .await
-        .map_err(|_| LanDnsError::Transport(format!("connect timeout to {addr}")))?
-        .map_err(|e| LanDnsError::Transport(format!("connect to {addr} failed: {e}")))?;
+        .map_err(|_| LanDnsError::Transport(format!("DNS lookup timeout for {addr}")))?
+        .map_err(|e| LanDnsError::Transport(format!("DNS lookup for {addr} failed: {e}")))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(LanDnsError::Transport(format!("no addresses resolved for {addr}")));
+    }
+    addrs.sort_by_key(|a| if a.is_ipv4() { 0 } else { 1 });
+
+    let per_addr_timeout = Duration::from_secs(6);
+    let mut last_err: Option<String> = None;
+    let mut connected_tcp: Option<TcpStream> = None;
+    for sa in addrs {
+        match tokio::time::timeout(per_addr_timeout, TcpStream::connect(sa)).await {
+            Ok(Ok(s)) => {
+                connected_tcp = Some(s);
+                break;
+            }
+            Ok(Err(e)) => last_err = Some(format!("connect to {sa} failed: {e}")),
+            Err(_) => last_err = Some(format!("connect timeout to {sa}")),
+        }
+    }
+    let tcp = connected_tcp.ok_or_else(|| {
+        LanDnsError::Transport(last_err.unwrap_or_else(|| format!("connect to {addr} failed")))
+    })?;
 
     if parsed.https {
         let connector = TlsConnector::from(tls_client_config());

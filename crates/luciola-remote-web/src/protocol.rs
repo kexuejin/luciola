@@ -177,12 +177,14 @@ impl DropOldestVideoSlot {
     /// Wait asynchronously for the next ready-to-send `0x01` binary packet.
     pub async fn take_next(&self) -> Vec<u8> {
         loop {
+            let notified = self.notify.notified();
+            tokio::pin!(notified);
             if let Ok(mut st) = self.inner.lock() {
                 if let Some((pkt, _)) = st.pending.take() {
                     return pkt;
                 }
             }
-            self.notify.notified().await;
+            notified.await;
         }
     }
 }

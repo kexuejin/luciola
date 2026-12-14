@@ -44,6 +44,8 @@ export class WebCodecsViewer {
     this.waitingForKey = true;
     this.framesInWindow = 0;
     this.lastStatsTs = performance.now();
+    this.videoWidth = 0;
+    this.videoHeight = 0;
   }
 
   handleVideoPacket(buffer) {
@@ -85,20 +87,34 @@ export class WebCodecsViewer {
     this.activeCodecStr = codecStr;
     this.decoder = new VideoDecoder({
       output: (frame) => {
-        if (this.canvas.width !== frame.displayWidth || this.canvas.height !== frame.displayHeight) {
+        const resChanged = this.canvas.width !== frame.displayWidth || this.canvas.height !== frame.displayHeight;
+        if (resChanged) {
           this.canvas.width = frame.displayWidth;
           this.canvas.height = frame.displayHeight;
+          this.canvas.style.aspectRatio = `${frame.displayWidth} / ${frame.displayHeight}`;
+          this.videoWidth = frame.displayWidth;
+          this.videoHeight = frame.displayHeight;
         }
         this.ctx.drawImage(frame, 0, 0);
         frame.close();
 
         this.framesInWindow++;
         const now = performance.now();
-        if (now - this.lastStatsTs >= 1000) {
-          const fps = Math.round((this.framesInWindow * 1000) / (now - this.lastStatsTs));
-          this.framesInWindow = 0;
-          this.lastStatsTs = now;
-          this.onStats?.({ fps, codec: codecStr.startsWith('hvc1') ? 'HEVC' : 'H.264' });
+        if (resChanged || now - this.lastStatsTs >= 1000) {
+          const elapsed = Math.max(1, now - this.lastStatsTs);
+          const fps = now - this.lastStatsTs >= 1000
+            ? Math.round((this.framesInWindow * 1000) / elapsed)
+            : this.framesInWindow;
+          if (now - this.lastStatsTs >= 1000) {
+            this.framesInWindow = 0;
+            this.lastStatsTs = now;
+          }
+          this.onStats?.({
+            fps,
+            codec: codecStr.startsWith('hvc1') ? 'HEVC' : 'H.264',
+            width: this.videoWidth,
+            height: this.videoHeight,
+          });
         }
       },
       error: () => this._recover(),

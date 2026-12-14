@@ -27,6 +27,11 @@ use std::io;
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+/// Maximum accepted serialized byte length for a single P0 Control frame (256 KiB).
+pub const MAX_CONTROL_FRAME_BYTES: usize = 256 * 1024;
+/// Maximum accepted serialized byte length for a single P0 HID frame (16 KiB).
+pub const MAX_HID_FRAME_BYTES: usize = 16 * 1024;
+
 /// Unified runtime errors for `luciola-remote` sessions.
 #[derive(Debug, Error)]
 pub enum RemoteError {
@@ -89,6 +94,11 @@ pub async fn recv_control(stream: &mut MuxStream) -> Result<Option<ControlMessag
         Err(e) => return Err(RemoteError::Io(e)),
     }
     let len = u32::from_be_bytes(len_buf) as usize;
+    if len > MAX_CONTROL_FRAME_BYTES {
+        return Err(RemoteError::Proto(ProtoError::Malformed(format!(
+            "control frame length {len} exceeds limit {MAX_CONTROL_FRAME_BYTES}"
+        ))));
+    }
     let mut frame = Vec::with_capacity(4 + len);
     frame.extend_from_slice(&len_buf);
     frame.resize(4 + len, 0);
@@ -113,6 +123,11 @@ pub async fn recv_hid(stream: &mut MuxStream) -> Result<Option<HidEvent>, Remote
         Err(e) => return Err(RemoteError::Io(e)),
     }
     let len = u32::from_be_bytes(len_buf) as usize;
+    if len > MAX_HID_FRAME_BYTES {
+        return Err(RemoteError::Proto(ProtoError::Malformed(format!(
+            "hid frame length {len} exceeds limit {MAX_HID_FRAME_BYTES}"
+        ))));
+    }
     let mut frame = Vec::with_capacity(4 + len);
     frame.extend_from_slice(&len_buf);
     frame.resize(4 + len, 0);

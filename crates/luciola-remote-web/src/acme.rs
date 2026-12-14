@@ -146,7 +146,9 @@ struct AcmeChallenge {
     #[serde(rename = "type")]
     kind: String,
     url: String,
-    token: String,
+    #[serde(default)]
+    token: Option<String>,
+    #[serde(default)]
     status: String,
 }
 
@@ -412,7 +414,12 @@ pub async fn provision_lan_tls(
             continue;
         }
 
-        let txt_value = dns01_txt_value(&chall.token, &session.jwk_thumbprint);
+        let token = chall
+            .token
+            .as_deref()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| AcmeError::Protocol("dns-01 challenge missing token".into()))?;
+        let txt_value = dns01_txt_value(token, &session.jwk_thumbprint);
         lan_dns.set_acme_txt(&host_lower, &txt_value).await?;
 
         if !cfg.dns_propagation_delay.is_zero() {

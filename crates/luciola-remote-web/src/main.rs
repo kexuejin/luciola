@@ -354,7 +354,16 @@ async fn main() {
     let screen_ok = false;
     let hid_ok = bridge.hid_permission_granted();
 
-    let auth = Arc::new(WebAuthStore::new());
+    let state_dir = args.state_dir.clone().unwrap_or_else(default_state_dir);
+    let trusted_path = state_dir.join("trusted_browsers.json");
+    let auth = match WebAuthStore::with_persistence(&trusted_path) {
+        Ok(store) => Arc::new(store),
+        Err(e) => {
+            eprintln!("warning: failed to load {}: {e}; starting empty", trusted_path.display());
+            Arc::new(WebAuthStore::new())
+        }
+    };
+    let trusted_count = auth.list_trusted().len();
     let pair_token = auth.issue_pair_token(Duration::from_secs(600));
 
     let bind_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), args.port);
@@ -389,6 +398,7 @@ async fn main() {
     println!("\n=== Luciola Remote Web Host ===");
     println!("URL:         {url}");
     println!("TLS:         {tls_mode}");
+    println!("Trusted:     {trusted_count} paired browser(s) ({})", trusted_path.display());
     println!("Permissions: ScreenRecording={} | Accessibility={}", screen_ok, hid_ok);
     println!(
         "Policy:      Fail-Closed ([y/N] local approval, starts ViewOnly, {}m idle shutdown)",

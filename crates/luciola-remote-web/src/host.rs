@@ -5,23 +5,24 @@ use crate::protocol::DropOldestVideoSlot;
 use crate::session::{WebSessionChannels, WebSessionHooks};
 use luciola_remote_hid::{HidInjector, HidPermissionStatus, PlatformHidInjector};
 use luciola_remote_proto::{
-    negotiate_capabilities, ControlMessage, DisplayInfo, HidEvent, PtyMessage, RemoteCapability,
-    RemoteErrorCode, RemoteRole, VideoCodec,
+    negotiate_capabilities, ControlMessage, DisplayInfo, HidEvent, PointerButtonKind, PtyMessage,
+    RemoteCapability, RemoteErrorCode, RemoteRole, VideoCodec,
 };
 use luciola_remote_pty::{PortablePtyBackend, PtyHostManager, PtySpawnConfig};
 #[cfg(target_os = "macos")]
 use luciola_remote_screen::{
     has_screen_recording_permission, MacOsScreenCaptureBackend, MacOsVideoToolboxEncoder,
-    ScreenCaptureBackend, VideoEncoder,
+    ScreenCaptureBackend, ScreenError, VideoEncoder,
 };
 use network_interface::{Addr, NetworkInterface, NetworkInterfaceConfig};
 use qrcode::render::svg;
 use qrcode::QrCode;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use std::collections::HashSet;
 use std::io::{self, Write};
 use std::net::Ipv4Addr;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
@@ -29,19 +30,84 @@ use tracing::{info, warn};
 /// Callback invoked on a first-time QR pairing request (`(browser_label, remote_addr) -> approved`).
 pub type PairingApprover = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
+type ActivePtyTx = Arc<Mutex<Option<tokio::sync::mpsc::Sender<(u32, Vec<u8>)>>>>;
+
+const PTY_DISCONNECT_GRACE: Duration = Duration::from_secs(60);
+
+fn is_virtual_iface_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "utun", "tun", "tap", "feth", "veth", "docker", "br-", "bridge", "wg", "tailscale",
+        "awdl", "llw", "gif", "stf", "anpi", "ap", "lo",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+}
+
+fn is_preferred_physical_iface(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    ["en", "eth", "wlan", "wlp", "eno", "ens", "enp", "em"]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+}
+
+fn is_benchmark_198_18(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    a == 198 && (b == 18 || b == 19)
+}
+
+/// Select the best LAN IPv4 from `(iface_name, ip)` pairs, preferring physical
+/// interfaces with RFC 1918 addresses and skipping TUN/Fake-IP (`198.18.0.0/15`).
+pub fn select_preferred_lan_ipv4<'a, I>(candidates: I) -> Ipv4Addr
+where
+    I: IntoIterator<Item = (&'a str, Ipv4Addr)>,
+{
+    let mut best: Option<(u8, Ipv4Addr)> = None;
+    for (name, ip) in candidates {
+        if ip.is_loopback()
+            || ip.is_link_local()
+            || ip.is_unspecified()
+            || is_benchmark_198_18(ip)
+        {
+            continue;
+        }
+        let is_virt = is_virtual_iface_name(name);
+        let is_phys = !is_virt && is_preferred_physical_iface(name);
+        let tier = if ip.is_private() {
+            if is_phys {
+                0
+            } else if !is_virt {
+                1
+            } else {
+                2
+            }
+        } else if crate::lan_dns::is_private_lan_ipv4(ip) {
+            // CGNAT 100.64.0.0/10 (e.g. Tailscale)
+            3
+        } else if !is_virt {
+            4
+        } else {
+            5
+        };
+        if best.map_or(true, |(best_tier, _)| tier < best_tier) {
+            best = Some((tier, ip));
+        }
+    }
+    best.map(|(_, ip)| ip).unwrap_or(Ipv4Addr::LOCALHOST)
+}
+
 /// Detect the host's primary non-loopback LAN IPv4 address.
 pub fn detect_lan_ipv4() -> Ipv4Addr {
     if let Ok(ifaces) = NetworkInterface::show() {
-        for iface in ifaces {
-            for addr in iface.addr {
+        let mut pairs = Vec::new();
+        for iface in &ifaces {
+            for addr in &iface.addr {
                 if let Addr::V4(v4) = addr {
-                    let ip = v4.ip;
-                    if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() {
-                        return ip;
-                    }
+                    pairs.push((iface.name.as_str(), v4.ip));
                 }
             }
         }
+        return select_preferred_lan_ipv4(pairs);
     }
     Ipv4Addr::LOCALHOST
 }
@@ -142,12 +208,17 @@ pub struct DesktopHostBridge {
     cfg: DesktopHostConfig,
     hid: PlatformHidInjector,
     pty: Arc<PtyHostManager>,
+    session_epoch: AtomicU64,
+    active_session_id: AtomicU64,
     active_role: Mutex<RemoteRole>,
     active_display_id: AtomicU32,
     preferred_codec: Mutex<VideoCodec>,
     force_idr: AtomicBool,
     displays: Mutex<Vec<DisplayInfo>>,
     active_p0: Mutex<Option<tokio::sync::mpsc::Sender<ControlMessage>>>,
+    active_pty_tx: ActivePtyTx,
+    pressed_keys: Mutex<HashSet<u16>>,
+    pressed_buttons: Mutex<Vec<PointerButtonKind>>,
     approver: Option<PairingApprover>,
 }
 
@@ -165,19 +236,24 @@ impl DesktopHostBridge {
     fn build(cfg: DesktopHostConfig, approver: Option<PairingApprover>) -> Arc<Self> {
         let pty = Arc::new(PtyHostManager::new(
             Arc::new(PortablePtyBackend),
-            Duration::from_secs(60),
+            PTY_DISCONNECT_GRACE,
         ));
         let preferred = cfg.preferred_display_id.unwrap_or(0);
         let bridge = Arc::new(Self {
             cfg,
             hid: PlatformHidInjector::new(),
             pty,
+            session_epoch: AtomicU64::new(0),
+            active_session_id: AtomicU64::new(0),
             active_role: Mutex::new(RemoteRole::ViewOnly),
             active_display_id: AtomicU32::new(preferred),
             preferred_codec: Mutex::new(VideoCodec::H264),
             force_idr: AtomicBool::new(true),
             displays: Mutex::new(Vec::new()),
             active_p0: Mutex::new(None),
+            active_pty_tx: Arc::new(Mutex::new(None)),
+            pressed_keys: Mutex::new(HashSet::new()),
+            pressed_buttons: Mutex::new(Vec::new()),
             approver,
         });
         bridge.refresh_displays();
@@ -192,6 +268,48 @@ impl DesktopHostBridge {
     /// Terminate all active PTY sessions immediately.
     pub fn terminate_all_pty(&self) {
         self.pty.terminate_all();
+    }
+
+    /// Release every tracked pressed key and pointer button so downgrades or
+    /// unexpected disconnects can never leave stuck modifiers or mouse buttons.
+    pub fn release_all_pressed_hid(&self) {
+        let keys: Vec<u16> = self
+            .pressed_keys
+            .lock()
+            .map(|mut s| s.drain().collect())
+            .unwrap_or_default();
+        let buttons: Vec<PointerButtonKind> = self
+            .pressed_buttons
+            .lock()
+            .map(|mut v| std::mem::take(&mut *v))
+            .unwrap_or_default();
+        if keys.is_empty() && buttons.is_empty() {
+            return;
+        }
+        let displays = self
+            .displays
+            .lock()
+            .map(|d| d.clone())
+            .unwrap_or_default();
+        for hid_usage in keys {
+            let _ = self.hid.inject(
+                &HidEvent::KeyEvent {
+                    hid_usage,
+                    modifiers: 0,
+                    pressed: false,
+                },
+                &displays,
+            );
+        }
+        for button in buttons {
+            let _ = self.hid.inject(
+                &HidEvent::PointerButton {
+                    button,
+                    pressed: false,
+                },
+                &displays,
+            );
+        }
     }
 
     /// Refresh the local display list from the OS.
@@ -225,33 +343,46 @@ impl DesktopHostBridge {
         }
     }
 
-    /// Attach an authenticated browser session, starting its PTY and screen pipeline.
+    /// Attach an authenticated browser session, bumping `session_epoch` to
+    /// supersede any stale screen loop and reusing any live PTY within the 60s grace period.
     pub fn attach_session(self: &Arc<Self>, channels: WebSessionChannels) {
+        let epoch = self.session_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        self.active_session_id
+            .store(channels.session_id, Ordering::SeqCst);
+        self.release_all_pressed_hid();
+
         if let Ok(mut guard) = self.active_p0.lock() {
             *guard = Some(channels.p0_control_tx.clone());
+        }
+        if let Ok(mut guard) = self.active_pty_tx.lock() {
+            *guard = Some(channels.p1_pty_tx.clone());
         }
         if let Ok(mut r) = self.active_role.lock() {
             *r = RemoteRole::ViewOnly;
         }
         self.force_idr.store(true, Ordering::SeqCst);
 
-        let pty_tx = channels.p1_pty_tx.clone();
-        let pty_mgr = self.pty.clone();
-        pty_mgr.terminate_all();
-        match pty_mgr.open_session(&PtySpawnConfig::default()) {
-            Ok((sid, mut stdout_rx)) => {
-                info!("spawned PTY session #{sid}");
-                tokio::spawn(async move {
-                    while let Some(chunk) = stdout_rx.recv().await {
-                        if pty_tx.send((sid, chunk)).await.is_err() {
-                            break;
+        // Reuse existing shell if browser reconnected within the 60s grace period.
+        self.pty.on_transport_reconnected();
+        if self.pty.active_count() == 0 {
+            match self.pty.open_session(&PtySpawnConfig::default()) {
+                Ok((sid, mut stdout_rx)) => {
+                    info!("spawned PTY session #{sid}");
+                    let sink_slot = self.active_pty_tx.clone();
+                    tokio::spawn(async move {
+                        while let Some(chunk) = stdout_rx.recv().await {
+                            let tx_opt = sink_slot.lock().ok().and_then(|g| g.clone());
+                            if let Some(tx) = tx_opt {
+                                let _ = tx.send((sid, chunk)).await;
+                            }
                         }
-                    }
-                    pty_mgr.terminate_all();
-                    info!("PTY session #{sid} reaped after browser disconnect");
-                });
+                        info!("PTY session #{sid} stdout stream ended");
+                    });
+                }
+                Err(e) => warn!("failed to spawn PTY session: {e}"),
             }
-            Err(e) => warn!("failed to spawn PTY session: {e}"),
+        } else {
+            info!("reattached browser to existing live PTY session(s)");
         }
 
         if !self.cfg.no_screen {
@@ -259,7 +390,7 @@ impl DesktopHostBridge {
             let p0_tx = channels.p0_control_tx.clone();
             let video_slot = channels.p2_video_slot.clone();
             tokio::task::spawn_blocking(move || {
-                bridge.run_screen_loop(p0_tx, video_slot);
+                bridge.run_screen_loop(epoch, p0_tx, video_slot);
             });
         }
     }
@@ -267,6 +398,7 @@ impl DesktopHostBridge {
     #[cfg(target_os = "macos")]
     fn run_screen_loop(
         &self,
+        epoch: u64,
         p0_tx: tokio::sync::mpsc::Sender<ControlMessage>,
         video_slot: DropOldestVideoSlot,
     ) {
@@ -284,10 +416,12 @@ impl DesktopHostBridge {
             Duration::from_millis((1000 / u64::from(self.cfg.target_fps.max(1))).max(16));
         let mut encoder: Option<MacOsVideoToolboxEncoder> = None;
         let mut active_codec = VideoCodec::H264;
+        let mut enc_dims: Option<(u32, u32)> = None;
         let mut last_hash: Option<u64> = None;
         let mut last_sent = Instant::now() - Duration::from_secs(1);
+        let mut consecutive_capture_errors: u32 = 0;
 
-        while !p0_tx.is_closed() {
+        while !p0_tx.is_closed() && self.session_epoch.load(Ordering::SeqCst) == epoch {
             let tick_start = Instant::now();
             let display_id = self.active_display_id.load(Ordering::Relaxed);
             let desired_codec = self
@@ -298,7 +432,13 @@ impl DesktopHostBridge {
 
             match backend.capture_frame(display_id) {
                 Ok(frame) => {
-                    let force_idr = self.force_idr.swap(false, Ordering::SeqCst);
+                    consecutive_capture_errors = 0;
+                    let dims = (frame.width, frame.height);
+                    let need_rebuild = encoder.is_none()
+                        || active_codec != desired_codec
+                        || enc_dims != Some(dims);
+                    let mut force_idr = self.force_idr.swap(false, Ordering::SeqCst) || need_rebuild;
+
                     let is_static = last_hash == Some(frame.content_hash);
                     if is_static && !force_idr && last_sent.elapsed() < Duration::from_millis(500) {
                         std::thread::sleep(frame_interval);
@@ -306,8 +446,10 @@ impl DesktopHostBridge {
                     }
                     last_hash = Some(frame.content_hash);
 
-                    if encoder.is_none() || active_codec != desired_codec {
+                    if need_rebuild {
                         active_codec = desired_codec;
+                        enc_dims = Some(dims);
+                        force_idr = true;
                         match MacOsVideoToolboxEncoder::new(
                             frame.width,
                             frame.height,
@@ -341,19 +483,32 @@ impl DesktopHostBridge {
                                 }
                             }
                             Err(e) => {
-                                warn!("VideoToolbox encode error: {e}");
+                                warn!("VideoToolbox encode error: {e}; rebuilding encoder");
+                                encoder = None;
                                 self.force_idr.store(true, Ordering::SeqCst);
                             }
                         }
                     }
                 }
-                Err(e) => {
-                    warn!("screen capture error: {e}");
-                    let _ = p0_tx.blocking_send(ControlMessage::Error {
-                        code: RemoteErrorCode::ScreenPermissionMissing,
-                        message: e.to_string(),
-                    });
+                Err(ScreenError::Permission { code, message }) => {
+                    warn!("screen capture permission error ({code:?}): {message}");
+                    let _ = p0_tx.blocking_send(ControlMessage::Error { code, message });
                     return;
+                }
+                Err(e) => {
+                    // Transient capture failure (e.g. lock screen, display sleep, mode switch):
+                    // back off and retry instead of permanently terminating the stream.
+                    consecutive_capture_errors = consecutive_capture_errors.saturating_add(1);
+                    warn!("transient screen capture error #{consecutive_capture_errors}: {e}");
+                    if consecutive_capture_errors == 5 {
+                        let _ = p0_tx.blocking_send(ControlMessage::Error {
+                            code: RemoteErrorCode::HardwareEncoderUnavailable,
+                            message: format!("Transient display capture issue (retrying): {e}"),
+                        });
+                    }
+                    let backoff_ms = (100 * u64::from(consecutive_capture_errors.min(10))).min(1000);
+                    std::thread::sleep(Duration::from_millis(backoff_ms));
+                    continue;
                 }
             }
 
@@ -367,6 +522,7 @@ impl DesktopHostBridge {
     #[cfg(not(target_os = "macos"))]
     fn run_screen_loop(
         &self,
+        _epoch: u64,
         p0_tx: tokio::sync::mpsc::Sender<ControlMessage>,
         _video_slot: DropOldestVideoSlot,
     ) {
@@ -442,6 +598,9 @@ impl WebSessionHooks for DesktopHostBridge {
                         });
                         return;
                     }
+                } else {
+                    // Release any held keys/buttons immediately on downgrade to ViewOnly.
+                    self.release_all_pressed_hid();
                 }
                 if let Ok(mut r) = self.active_role.lock() {
                     *r = role;
@@ -459,7 +618,10 @@ impl WebSessionHooks for DesktopHostBridge {
             }
             ControlMessage::Disconnect { reason } => {
                 info!("browser disconnected: {reason}");
-                self.pty.terminate_all();
+                self.release_all_pressed_hid();
+                if reason == "user_closed" {
+                    self.pty.terminate_all();
+                }
             }
             _ => {}
         }
@@ -473,6 +635,31 @@ impl WebSessionHooks for DesktopHostBridge {
             .unwrap_or(false);
         if !is_interactive {
             return;
+        }
+        match &evt {
+            HidEvent::KeyEvent {
+                hid_usage, pressed, ..
+            } => {
+                if let Ok(mut keys) = self.pressed_keys.lock() {
+                    if *pressed {
+                        keys.insert(*hid_usage);
+                    } else {
+                        keys.remove(hid_usage);
+                    }
+                }
+            }
+            HidEvent::PointerButton { button, pressed } => {
+                if let Ok(mut btns) = self.pressed_buttons.lock() {
+                    if *pressed {
+                        if !btns.contains(button) {
+                            btns.push(*button);
+                        }
+                    } else {
+                        btns.retain(|b| b != button);
+                    }
+                }
+            }
+            _ => {}
         }
         let displays = self
             .displays
@@ -492,6 +679,33 @@ impl WebSessionHooks for DesktopHostBridge {
 
     fn on_pty_ctrl(&self, msg: PtyMessage) {
         let _ = self.pty.handle_message(&msg);
+    }
+
+    fn on_session_disconnected(&self, session_id: u64) {
+        // Ignore stale disconnect callbacks from superseded connections (ABA guard).
+        if self.active_session_id.load(Ordering::SeqCst) != session_id {
+            return;
+        }
+        self.release_all_pressed_hid();
+        if let Ok(mut r) = self.active_role.lock() {
+            *r = RemoteRole::ViewOnly;
+        }
+        if let Ok(mut p0) = self.active_p0.lock() {
+            *p0 = None;
+        }
+        if let Ok(mut sink) = self.active_pty_tx.lock() {
+            *sink = None;
+        }
+        // Start the 60s PTY grace period instead of immediately killing the shell.
+        self.pty.on_transport_disconnected();
+        let pty_mgr = self.pty.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(PTY_DISCONNECT_GRACE + Duration::from_secs(1)).await;
+            let reaped = pty_mgr.reap_expired();
+            if !reaped.is_empty() {
+                info!("reaped expired PTY session(s) after grace period: {reaped:?}");
+            }
+        });
     }
 }
 
@@ -553,5 +767,23 @@ mod tests {
             pressed: true,
         });
         assert_eq!(*bridge.active_role.lock().unwrap(), RemoteRole::ViewOnly);
+    }
+
+    #[test]
+    fn select_preferred_lan_ipv4_skips_fake_ip_and_virtual_ifaces() {
+        let picked = select_preferred_lan_ipv4([
+            ("lo0", Ipv4Addr::new(127, 0, 0, 1)),
+            ("utun5", Ipv4Addr::new(198, 18, 0, 1)),
+            ("feth2812", Ipv4Addr::new(10, 233, 138, 167)),
+            ("utun4", Ipv4Addr::new(100, 66, 238, 121)),
+            ("en1", Ipv4Addr::new(192, 168, 2, 217)),
+        ]);
+        assert_eq!(picked, Ipv4Addr::new(192, 168, 2, 217));
+
+        let cgnat_only = select_preferred_lan_ipv4([
+            ("utun5", Ipv4Addr::new(198, 18, 0, 1)),
+            ("utun4", Ipv4Addr::new(100, 66, 238, 121)),
+        ]);
+        assert_eq!(cgnat_only, Ipv4Addr::new(100, 66, 238, 121));
     }
 }
