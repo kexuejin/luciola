@@ -1,0 +1,19 @@
+[package]
+name = "luciola-remote-pty"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Cross-platform remote PTY host and client engine for Luciola Remote"
+
+[features]
+default = ["native-pty"]
+native-pty = ["dep:portable-pty"]
+
+[dependencies]
+luciola-remote-proto = { path = "../luciola-remote-proto" }
+portable-pty = { version = "0.8", optional = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time", "io-util", "macros"] }

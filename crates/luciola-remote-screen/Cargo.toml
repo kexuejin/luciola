@@ -1,0 +1,20 @@
+[package]
+name = "luciola-remote-screen"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Cross-platform screen capture, hardware H.264/HEVC encoding pipeline, macOS HiDPI virtual displays, and static-frame throttling for Luciola Remote"
+
+[features]
+default = ["macos-virtual-display"]
+macos-virtual-display = []
+
+[dependencies]
+luciola-remote-proto = { path = "../luciola-remote-proto" }
+thiserror = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"

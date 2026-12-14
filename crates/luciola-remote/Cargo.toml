@@ -1,0 +1,33 @@
+[package]
+name = "luciola-remote"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Optional cross-product remote terminal, HID, and low-latency remote desktop engine built on luciola-tunnel"
+
+[features]
+default = ["pty", "hid", "screen"]
+pty = ["dep:luciola-remote-pty"]
+hid = ["dep:luciola-remote-hid"]
+screen = ["dep:luciola-remote-screen"]
+audio = ["screen"]
+web = ["dep:luciola-remote-web", "screen", "pty", "hid"]
+full = ["pty", "hid", "screen", "audio", "web"]
+
+[dependencies]
+luciola = { path = "../luciola" }
+luciola-tunnel = { path = "../luciola-tunnel" }
+luciola-remote-proto = { path = "../luciola-remote-proto" }
+luciola-remote-pty = { path = "../luciola-remote-pty", optional = true }
+luciola-remote-hid = { path = "../luciola-remote-hid", optional = true }
+luciola-remote-screen = { path = "../luciola-remote-screen", optional = true }
+luciola-remote-web = { path = "../luciola-remote-web", optional = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time", "io-util", "macros"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros"] }

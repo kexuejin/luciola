@@ -1,0 +1,14 @@
+[package]
+name = "luciola-remote-hid"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Cross-platform normalized HID input injection (mouse, trackpad, USB HID keys, UTF-8 TextCommit) for Luciola Remote"
+
+[dependencies]
+luciola-remote-proto = { path = "../luciola-remote-proto" }
+thiserror = { workspace = true }
+tracing = { workspace = true }

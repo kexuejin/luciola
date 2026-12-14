@@ -1,0 +1,14 @@
+[package]
+name = "luciola-remote-proto"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust remote terminal, HID, and screen streaming protocol and state machines (zero OS dependencies)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
