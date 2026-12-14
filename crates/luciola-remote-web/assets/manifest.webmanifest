@@ -1,0 +1,8 @@
+{
+  "name": "Luciola Remote",
+  "short_name": "Luciola",
+  "display": "standalone",
+  "background_color": "#090b0e",
+  "theme_color": "#090b0e",
+  "start_url": "/"
+}

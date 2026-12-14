@@ -1,0 +1,27 @@
+[package]
+name = "luciola-remote-web"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lightweight single-port TLS + WSS + WebCodecs + xterm.js browser gateway for Luciola Remote"
+
+[dependencies]
+luciola-remote-proto = { path = "../luciola-remote-proto" }
+luciola-remote-screen = { path = "../luciola-remote-screen" }
+tokio = { workspace = true, features = ["rt", "net", "sync", "time", "io-util", "macros"] }
+tokio-tungstenite = { workspace = true }
+futures-util = { workspace = true }
+rustls = { workspace = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+ring = "0.17"
+serde = { workspace = true }
+serde_json = { workspace = true }
+rand = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros"] }

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="stylesheet" href="/style.css" />
+  <title>Luciola Remote</title>
+</head>
+<body>
+  <header class="floating-bar" id="floatingBar">
+    <div class="brand-status">
+      <span class="status-dot" id="statusDot"></span>
+      <span class="host-name" id="hostName">Luciola Host</span>
+    </div>
+    <div class="divider"></div>
+    <div class="mode-switch" role="tablist">
+      <button class="mode-btn active" id="btnDesktop">桌面</button>
+      <button class="mode-btn" id="btnTerminal">终端</button>
+    </div>
+    <span class="telemetry" id="telemetry"><strong>连接中</strong></span>
+    <div class="divider"></div>
+    <button class="icon-btn" id="btnIme" title="中文直输 (TextCommit)"><span style="font-size:12px;font-weight:600;">中</span></button>
+    <button class="icon-btn" id="btnDock" title="触控快捷栏">⌨</button>
+    <button class="icon-btn" id="btnMenu" title="设置">⋯</button>
+    <button class="icon-btn danger" id="btnDisconnect" title="断开">⏻</button>
+  </header>
+
+  <aside class="popover" id="popover">
+    <div class="pop-section">
+      <div class="pop-label"><span>权限模式</span><span id="roleBadge">ViewOnly</span></div>
+      <div class="seg-grid">
+        <button class="chip-btn selected" id="roleView"><span class="chip-title">只读观看</span><span class="chip-sub">禁用键鼠注入</span></button>
+        <button class="chip-btn" id="roleInteractive"><span class="chip-title">交互控制</span><span class="chip-sub">允许键鼠与中文</span></button>
+      </div>
+    </div>
+    <div class="pop-section">
+      <div class="pop-label"><span>显示器</span></div>
+      <div class="seg-grid" id="displayGrid"></div>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <section class="view-layer" id="desktop-view">
+      <div class="canvas-frame" id="canvasFrame">
+        <canvas id="desktop-canvas" width="1280" height="720"></canvas>
+      </div>
+    </section>
+    <section class="view-layer hidden" id="terminal-view">
+      <div class="term-window">
+        <div class="term-header">
+          <span>luciola-remote-pty · session #1</span>
+          <span style="color:var(--mint);">视频流已暂停</span>
+        </div>
+        <div id="term-container"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="ime-bar" id="imeBar">
+    <input id="imeInput" placeholder="输入中文或短语，回车经 TextCommit 直发远端..." />
+    <button class="ime-send" id="imeSend">发送</button>
+  </div>
+
+  <footer class="touch-dock collapsed" id="touchDock">
+    <button class="key-cap" id="touchModeBtn">直触</button>
+    <button class="key-cap" data-code="Escape">Esc</button>
+    <button class="key-cap" data-code="Tab">Tab</button>
+    <button class="key-cap" data-code="ArrowLeft">←</button>
+    <button class="key-cap" data-code="ArrowUp">↑</button>
+    <button class="key-cap" data-code="ArrowDown">↓</button>
+    <button class="key-cap" data-code="ArrowRight">→</button>
+  </footer>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module">
+    import { bootstrapRemoteWeb } from '/app.js';
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+    const showToast = (m) => {
+      toastEl.textContent = m;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    };
+
+    document.getElementById('hostName').textContent = location.hostname || 'Luciola Host';
+    const session = await bootstrapRemoteWeb({
+      canvas: document.getElementById('desktop-canvas'),
+      imeInput: document.getElementById('imeInput'),
+      termContainer: document.getElementById('term-container'),
+      onStatus: ({ fps, codec }) => {
+        document.getElementById('telemetry').innerHTML = `<strong>${fps}fps</strong> · ${codec}`;
+      },
+      onRoleChange: (role, displays) => {
+        const isInt = role === 'interactive';
+        document.getElementById('statusDot').classList.toggle('interactive', isInt);
+        document.getElementById('canvasFrame').classList.toggle('interactive-glow', isInt);
+        document.getElementById('roleBadge').textContent = isInt ? 'Interactive' : 'ViewOnly';
+        document.getElementById('roleView').classList.toggle('selected', !isInt);
+        document.getElementById('roleInteractive').classList.toggle('selected-amber', isInt);
+        if (displays && displays.length) {
+          const grid = document.getElementById('displayGrid');
+          grid.innerHTML = displays.map((d, i) =>
+            `<button class="chip-btn ${i === 0 ? 'selected' : ''}" data-id="${d.display_id}">
+              <span class="chip-title">${d.name}</span>
+              <span class="chip-sub">${d.width}×${d.height}</span>
+            </button>`).join('');
+        }
+      },
+      onNotice: showToast,
+    });
+
+    const switchView = (view) => {
+      document.getElementById('desktop-view').classList.toggle('hidden', view !== 'desktop');
+      document.getElementById('terminal-view').classList.toggle('hidden', view !== 'terminal');
+      document.getElementById('btnDesktop').classList.toggle('active', view === 'desktop');
+      document.getElementById('btnTerminal').classList.toggle('active', view === 'terminal');
+      if (view === 'terminal') {
+        session.terminal.fit();
+        session.terminal.focus();
+      }
+    };
+    document.getElementById('btnDesktop').onclick = () => switchView('desktop');
+    document.getElementById('btnTerminal').onclick = () => switchView('terminal');
+    document.getElementById('btnMenu').onclick = () => document.getElementById('popover').classList.toggle('open');
+    document.getElementById('btnDock').onclick = () => document.getElementById('touchDock').classList.toggle('collapsed');
+    document.getElementById('btnIme').onclick = () => {
+      const open = document.getElementById('imeBar').classList.toggle('open');
+      if (open) document.getElementById('imeInput').focus();
+    };
+    document.getElementById('imeSend').onclick = () => {
+      const inp = document.getElementById('imeInput');
+      session.input.commitText(inp.value);
+      inp.value = '';
+    };
+    document.getElementById('roleView').onclick = () => session.requestRole('view_only');
+    document.getElementById('roleInteractive').onclick = () => session.requestRole('interactive');
+    document.getElementById('btnDisconnect').onclick = () => session.disconnect();
+    document.querySelectorAll('[data-code]').forEach((btn) => {
+      btn.onclick = () => session.input.sendNamedKey(btn.dataset.code);
+    });
+  </script>
+</body>
+</html>

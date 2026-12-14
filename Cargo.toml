@@ -9,8 +9,15 @@ members = [
     "crates/luciola-cli",
     "crates/luciola-tunnel",
     "crates/luciola-signaling",
+    "crates/luciola-remote-proto",
+    "crates/luciola-remote-pty",
+    "crates/luciola-remote-hid",
+    "crates/luciola-remote-screen",
+    "crates/luciola-remote-web",
+    "crates/luciola-remote",
     "bindings/luciola-node",
     "bindings/luciola-uniffi",
+    "bindings/luciola-remote-uniffi",
 ]
 
 [workspace.package]
