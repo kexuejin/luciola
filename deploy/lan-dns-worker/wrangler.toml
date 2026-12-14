@@ -1,0 +1,9 @@
+name = "luciola-lan-dns-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+LAN_ZONE_SUFFIX = ".lan.diyunc.cc"
+# Set secrets via `wrangler secret put`:
+# - CF_ZONE_ID
+# - CF_API_TOKEN (Zone:DNS:Edit)
