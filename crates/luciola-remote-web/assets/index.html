@@ -109,6 +109,13 @@
               <span class="chip-title">${d.name}</span>
               <span class="chip-sub">${d.width}×${d.height}</span>
             </button>`).join('');
+          grid.querySelectorAll('[data-id]').forEach((btn) => {
+            btn.onclick = () => {
+              grid.querySelectorAll('[data-id]').forEach((b) => b.classList.remove('selected'));
+              btn.classList.add('selected');
+              session.selectDisplay(Number(btn.dataset.id));
+            };
+          });
         }
       },
       onNotice: showToast,

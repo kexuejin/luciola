@@ -52,7 +52,7 @@ export async function bootstrapRemoteWeb({
   const hevcOk = await probeHevcSupport();
 
   const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
-  const pairToken = hashParams.get('t');
+  const pairToken = hashParams.get('pair') || hashParams.get('t');
   if (pairToken) history.replaceState(null, '', location.pathname + location.search);
 
   let activeRole = 'view_only';
@@ -126,9 +126,13 @@ export async function bootstrapRemoteWeb({
       activeRole = msg.active_role;
       activeDisplayId = msg.displays?.[0]?.display_id ?? 0;
       onRoleChange?.(activeRole, msg.displays || []);
+      onStatus?.({ fps: 0, codec: hevcOk ? 'HEVC' : 'H.264' });
     } else if (ch === 'control' && msg.type === 'set_role') {
       activeRole = msg.role;
       onRoleChange?.(activeRole);
+      onNotice?.(activeRole === 'interactive' ? '已切换为交互控制模式' : '已切换为只读模式');
+    } else if (ch === 'control' && msg.type === 'error') {
+      onNotice?.(`${msg.code}: ${msg.message}`);
     }
   });
 
@@ -136,6 +140,10 @@ export async function bootstrapRemoteWeb({
     viewer,
     input,
     terminal,
+    selectDisplay: (displayId) => {
+      activeDisplayId = displayId;
+      sendJson('control', { type: 'request_keyframe', display_id: displayId });
+    },
     requestRole: (role) => sendJson('control', { type: 'set_role', role }),
     disconnect: () => {
       sendJson('control', { type: 'disconnect', reason: 'user_closed' });
