@@ -14,11 +14,103 @@ use luciola_remote_screen::{
     has_screen_recording_permission, MacOsScreenCaptureBackend, MacOsVideoToolboxEncoder,
     ScreenCaptureBackend, VideoEncoder,
 };
+use network_interface::{Addr, NetworkInterface, NetworkInterfaceConfig};
+use qrcode::render::svg;
+use qrcode::QrCode;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::io::{self, Write};
+use std::net::Ipv4Addr;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
+
+/// Callback invoked on a first-time QR pairing request (`(browser_label, remote_addr) -> approved`).
+pub type PairingApprover = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
+/// Detect the host's primary non-loopback LAN IPv4 address.
+pub fn detect_lan_ipv4() -> Ipv4Addr {
+    if let Ok(ifaces) = NetworkInterface::show() {
+        for iface in ifaces {
+            for addr in iface.addr {
+                if let Addr::V4(v4) = addr {
+                    let ip = v4.ip;
+                    if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() {
+                        return ip;
+                    }
+                }
+            }
+        }
+    }
+    Ipv4Addr::LOCALHOST
+}
+
+/// Render a clean SVG QR code string for embedding in desktop host UIs (e.g. Firefly Tauri).
+pub fn render_qr_svg(url: &str) -> Result<String, String> {
+    let code = QrCode::new(url.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(code
+        .render::<svg::Color>()
+        .min_dimensions(200, 200)
+        .dark_color(svg::Color("#111827"))
+        .light_color(svg::Color("#ffffff"))
+        .build())
+}
+
+/// Generate an ephemeral 24h self-signed TLS certificate for offline LAN fallback (R7).
+pub fn generate_ephemeral_self_signed(
+    host_label: &str,
+    lan_ip: Ipv4Addr,
+) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), String> {
+    let dir = std::env::temp_dir().join(format!(
+        "luciola_remote_web_{}_{}",
+        std::process::id(),
+        rand::random::<u32>()
+    ));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let key_pem = dir.join("key.pem");
+    let cert_pem = dir.join("cert.pem");
+    let key_der = dir.join("key.der");
+    let cert_der = dir.join("cert.der");
+
+    let san = format!("subjectAltName=DNS:{host_label},DNS:localhost,IP:{lan_ip},IP:127.0.0.1");
+    let status = Command::new("openssl")
+        .args([
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", key_pem.to_str().unwrap_or_default(),
+            "-out", cert_pem.to_str().unwrap_or_default(),
+            "-days", "1",
+            "-subj", &format!("/CN={host_label}"),
+            "-addext", &san,
+        ])
+        .status()
+        .map_err(|e| format!("failed to invoke openssl: {e}"))?;
+    if !status.success() {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err("openssl req exited with non-zero status".into());
+    }
+
+    let ok_cert = Command::new("openssl")
+        .args(["x509", "-in", cert_pem.to_str().unwrap_or_default(), "-outform", "DER", "-out", cert_der.to_str().unwrap_or_default()])
+        .status()
+        .map_err(|e| e.to_string())?
+        .success();
+    let ok_key = Command::new("openssl")
+        .args(["pkcs8", "-topk8", "-nocrypt", "-in", key_pem.to_str().unwrap_or_default(), "-outform", "DER", "-out", key_der.to_str().unwrap_or_default()])
+        .status()
+        .map_err(|e| e.to_string())?
+        .success();
+
+    let result = if ok_cert && ok_key {
+        let c = std::fs::read(&cert_der).map_err(|e| e.to_string())?;
+        let k = std::fs::read(&key_der).map_err(|e| e.to_string())?;
+        Ok((vec![CertificateDer::from(c)], PrivateKeyDer::Pkcs8(k.into())))
+    } else {
+        Err("openssl DER conversion failed".into())
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
 
 /// Configuration for [`DesktopHostBridge`].
 #[derive(Debug, Clone)]
@@ -56,11 +148,21 @@ pub struct DesktopHostBridge {
     force_idr: AtomicBool,
     displays: Mutex<Vec<DisplayInfo>>,
     active_p0: Mutex<Option<tokio::sync::mpsc::Sender<ControlMessage>>>,
+    approver: Option<PairingApprover>,
 }
 
 impl DesktopHostBridge {
-    /// Create a new host bridge with default `ViewOnly` role and `PortablePtyBackend`.
+    /// Create a new host bridge with CLI `[y/N]` stdin pairing approval and `ViewOnly` default.
     pub fn new(cfg: DesktopHostConfig) -> Arc<Self> {
+        Self::build(cfg, None)
+    }
+
+    /// Create a new host bridge with a custom GUI pairing approval callback (e.g. Firefly Tauri).
+    pub fn with_pairing_approver(cfg: DesktopHostConfig, approver: PairingApprover) -> Arc<Self> {
+        Self::build(cfg, Some(approver))
+    }
+
+    fn build(cfg: DesktopHostConfig, approver: Option<PairingApprover>) -> Arc<Self> {
         let pty = Arc::new(PtyHostManager::new(
             Arc::new(PortablePtyBackend),
             Duration::from_secs(60),
@@ -76,6 +178,7 @@ impl DesktopHostBridge {
             force_idr: AtomicBool::new(true),
             displays: Mutex::new(Vec::new()),
             active_p0: Mutex::new(None),
+            approver,
         });
         bridge.refresh_displays();
         bridge
@@ -276,6 +379,9 @@ impl DesktopHostBridge {
 
 impl WebSessionHooks for DesktopHostBridge {
     fn approve_pairing(&self, browser_label: &str, remote_addr: &str) -> bool {
+        if let Some(cb) = &self.approver {
+            return cb(browser_label, remote_addr);
+        }
         print!("\n[PAIR REQUEST] {browser_label} ({remote_addr}) — Approve? [y/N]: ");
         let _ = io::stdout().flush();
         let mut line = String::new();

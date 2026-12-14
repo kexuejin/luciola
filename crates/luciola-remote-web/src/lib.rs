@@ -19,7 +19,10 @@ pub mod server;
 pub mod session;
 
 pub use auth::{TrustedBrowser, WebAuthStore};
-pub use host::{DesktopHostBridge, DesktopHostConfig};
+pub use host::{
+    detect_lan_ipv4, generate_ephemeral_self_signed, render_qr_svg, DesktopHostBridge,
+    DesktopHostConfig, PairingApprover,
+};
 pub use protocol::{
     encode_pty_packet, encode_video_packet, AuthMessage, DropOldestVideoSlot, TextEnvelope,
     BIN_TAG_PTY, BIN_TAG_VIDEO,
