@@ -107,15 +107,17 @@ async function upsertDnsRecord(
   const listJson = (await listRes.json()) as { result?: Array<{ id: string }> };
   const existingId = listJson.result?.[0]?.id;
 
-  const payload = JSON.stringify({ type, name, content, ttl: 60, proxied: false });
+  const wireContent = type === 'TXT' ? `"${content}"` : content;
+  const payload = JSON.stringify({ type, name, content: wireContent, ttl: 60, proxied: false });
   const target = existingId ? `${base}/${existingId}` : base;
   const method = existingId ? 'PUT' : 'POST';
   const res = await fetch(target, { method, headers, body: payload });
   if (!res.ok) {
-    return new Response(JSON.stringify({ error: 'cloudflare_dns_api_failed', status: res.status }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    const detail = await res.text().catch(() => '');
+    return new Response(
+      JSON.stringify({ error: 'cloudflare_dns_api_failed', status: res.status, detail }),
+      { status: 502, headers: { 'Content-Type': 'application/json' } },
+    );
   }
   return new Response(JSON.stringify({ ok: true, name, type, ttl: 60 }), {
     status: 200,
@@ -127,6 +129,13 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const nowSec = Math.floor(Date.now() / 1000);
+
+    if (request.method === 'GET' && url.pathname === '/health') {
+      return new Response(
+        JSON.stringify({ ok: true, zone: env.LAN_ZONE_SUFFIX }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
 
     if (request.method === 'PUT' && url.pathname === '/v1/lan-dns') {
       const body = (await request.json().catch(() => null)) as LanDnsUpdatePayload | null;
