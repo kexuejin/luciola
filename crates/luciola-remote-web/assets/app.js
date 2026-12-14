@@ -55,6 +55,7 @@ export async function bootstrapRemoteWeb({
   const pairToken = hashParams.get('pair') || hashParams.get('t');
   if (pairToken) history.replaceState(null, '', location.pathname + location.search);
 
+  let authenticated = false;
   let activeRole = 'view_only';
   let activeDisplayId = 0;
 
@@ -63,7 +64,9 @@ export async function bootstrapRemoteWeb({
   ws.binaryType = 'arraybuffer';
 
   const sendJson = (ch, msg) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ch, msg }));
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (ch !== 'auth' && !authenticated) return;
+    ws.send(JSON.stringify({ ch, msg }));
   };
 
   const viewer = new WebCodecsViewer(canvas, {
@@ -74,11 +77,11 @@ export async function bootstrapRemoteWeb({
   const input = new HidInputController(canvas, imeInput, {
     sendHid: (evt) => sendJson('hid', evt),
     getDisplayId: () => activeDisplayId,
-    isInteractive: () => activeRole === 'interactive',
+    isInteractive: () => authenticated && activeRole === 'interactive',
   });
 
   const terminal = new RemoteTerminalPanel(termContainer, {
-    sendPtyBinary: (buf) => { if (ws.readyState === WebSocket.OPEN) ws.send(buf); },
+    sendPtyBinary: (buf) => { if (authenticated && ws.readyState === WebSocket.OPEN) ws.send(buf); },
     sendPtyCtrl: (msg) => sendJson('pty_ctrl', msg),
   });
 
@@ -111,6 +114,7 @@ export async function bootstrapRemoteWeb({
       );
       sendJson('auth', { type: 'auth_response', browser_key_id: identity.keyId, signature: b64url(sig) });
     } else if (ch === 'auth' && msg.type === 'auth_ok') {
+      authenticated = true;
       const capabilities = ['remote_screen_v1', 'remote_hid_v1', 'remote_pty_v1'];
       if (hevcOk) capabilities.push('remote_hevc_v1');
       sendJson('control', {

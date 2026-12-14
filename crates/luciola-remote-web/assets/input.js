@@ -108,7 +108,7 @@ export class HidInputController {
     const onKey = (pressed) => (e) => {
       if (
         !this.isInteractive()
-        || this.canvas.offsetParent === null
+        || this.canvas.closest?.('.hidden')
         || document.activeElement === this.imeInput
         || e.isComposing
       ) return;

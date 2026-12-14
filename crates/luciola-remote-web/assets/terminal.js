@@ -68,7 +68,7 @@ export class RemoteTerminalPanel {
   }
 
   fit() {
-    if (this.container.offsetParent === null) return;
+    if (this.container.offsetParent === null || this.container.closest?.('.hidden')) return;
     if (this.useXterm) {
       this.fitAddon.fit();
       this.sendPtyCtrl({ Resize: { session_id: this.sessionId, cols: this.term.cols, rows: this.term.rows } });

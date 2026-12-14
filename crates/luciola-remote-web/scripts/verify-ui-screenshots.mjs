@@ -220,17 +220,39 @@ async function main() {
     // Step 5: Close page and reopen clean bookmark URL (no #pair= token, no stdin `y`).
     await page.close();
     const page2 = await context.newPage();
-    page2.on('pageerror', (err) => consoleErrors.push(String(err)));
+    page2.on('pageerror', (err) => consoleErrors.push(`page2: ${err}`));
+    page2.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(`page2: ${msg.text()}`);
+    });
+    page2.on('websocket', (ws) => {
+      ws.on('framereceived', (f) => {
+        if (typeof f.payload === 'string') console.log(`[page2 ws<-] ${f.payload.slice(0, 160)}`);
+      });
+      ws.on('framesent', (f) => {
+        if (typeof f.payload === 'string') console.log(`[page2 ws->] ${f.payload.slice(0, 160)}`);
+      });
+    });
 
     await page2.goto(bookmarkUrl, { waitUntil: 'domcontentloaded' });
-    await page2.waitForFunction(
-      () => {
-        const el = document.getElementById('telemetry');
-        return el && !el.textContent.includes('连接中');
-      },
-      null,
-      { timeout: 10000 },
-    );
+    try {
+      await page2.waitForFunction(
+        () => {
+          const el = document.getElementById('telemetry');
+          return el && !el.textContent.includes('连接中');
+        },
+        null,
+        { timeout: 10000 },
+      );
+    } catch (err) {
+      const diag = await page2.evaluate(() => ({
+        telemetry: document.getElementById('telemetry')?.textContent,
+        toast: document.getElementById('toast')?.textContent,
+        role: document.getElementById('roleBadge')?.textContent,
+      }));
+      console.error('[page2 timeout diag]', JSON.stringify({ diag, consoleErrors }));
+      await page2.screenshot({ path: path.join(opts.outDir, '05-debug-timeout.png') });
+      throw err;
+    }
     await page2.waitForTimeout(600);
 
     const shot5 = path.join(opts.outDir, '05-bookmark-reconnect.png');
