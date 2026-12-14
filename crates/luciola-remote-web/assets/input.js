@@ -106,7 +106,12 @@ export class HidInputController {
     }, { passive: false });
 
     const onKey = (pressed) => (e) => {
-      if (!this.isInteractive() || document.activeElement === this.imeInput || e.isComposing) return;
+      if (
+        !this.isInteractive()
+        || this.canvas.offsetParent === null
+        || document.activeElement === this.imeInput
+        || e.isComposing
+      ) return;
       const usage = CODE_TO_HID[e.code];
       if (!usage) return;
       e.preventDefault();

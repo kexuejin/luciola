@@ -270,15 +270,15 @@ where
                                 return;
                             };
                             active_ws.fetch_add(1, Ordering::Relaxed);
-                            if let Ok((channels, sess_handle)) = serve_ws_session(
+                            if let Ok(sess_handle) = serve_ws_session(
                                 ws,
                                 peer_addr.to_string(),
                                 auth,
                                 hooks,
+                                |channels| on_ready(channels),
                             )
                             .await
                             {
-                                on_ready(channels);
                                 let _ = sess_handle.await;
                             }
                             active_ws.fetch_sub(1, Ordering::Relaxed);

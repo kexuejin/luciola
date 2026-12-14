@@ -37,14 +37,16 @@ pub struct WebSessionChannels {
 }
 
 /// Run fail-closed authentication and the `P0 > P1 > P2` multiplexed WebSocket loop.
-pub async fn serve_ws_session<S>(
+pub async fn serve_ws_session<S, F>(
     ws: WebSocketStream<S>,
     remote_addr: String,
     auth: Arc<WebAuthStore>,
     hooks: Arc<dyn WebSessionHooks>,
-) -> Result<(WebSessionChannels, tokio::task::JoinHandle<()>), String>
+    on_ready: F,
+) -> Result<tokio::task::JoinHandle<()>, String>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    F: FnOnce(WebSessionChannels),
 {
     let (mut sink, mut stream) = ws.split();
 
@@ -104,15 +106,23 @@ where
         return Err("browser authentication failed".into());
     }
 
-    let ok_msg = serde_json::to_string(&TextEnvelope::Auth(AuthMessage::AuthOk)).unwrap_or_default();
-    sink.send(Message::Text(ok_msg.into()))
-        .await
-        .map_err(|e| e.to_string())?;
-
     let (p0_tx, mut p0_rx) = mpsc::channel::<ControlMessage>(128);
     let (p1_tx, mut p1_rx) = mpsc::channel::<(u32, Vec<u8>)>(256);
     let video_slot = DropOldestVideoSlot::new();
     let video_slot_writer = video_slot.clone();
+
+    // Register host channels BEFORE sending AuthOk so fast clients (e.g. bookmark reconnect)
+    // can never send Hello before active_p0 is wired to this session.
+    on_ready(WebSessionChannels {
+        p0_control_tx: p0_tx,
+        p1_pty_tx: p1_tx,
+        p2_video_slot: video_slot,
+    });
+
+    let ok_msg = serde_json::to_string(&TextEnvelope::Auth(AuthMessage::AuthOk)).unwrap_or_default();
+    sink.send(Message::Text(ok_msg.into()))
+        .await
+        .map_err(|e| e.to_string())?;
 
     let handle = tokio::spawn(async move {
         let write_task = tokio::spawn(async move {
@@ -160,12 +170,5 @@ where
         write_task.abort();
     });
 
-    Ok((
-        WebSessionChannels {
-            p0_control_tx: p0_tx,
-            p1_pty_tx: p1_tx,
-            p2_video_slot: video_slot,
-        },
-        handle,
-    ))
+    Ok(handle)
 }

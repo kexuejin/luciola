@@ -160,7 +160,8 @@ html, body {
 }
 
 .toast {
-  position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%) translateY(8px);
+  position: fixed; top: calc(max(14px, env(safe-area-inset-top)) + 52px); left: 50%;
+  transform: translateX(-50%) translateY(-6px);
   padding: 7px 14px; border-radius: var(--radius-pill); background: rgba(28, 33, 42, 0.94);
   border: 1px solid var(--glass-border); font-size: 12px; color: var(--text-primary);
   z-index: 60; opacity: 0; pointer-events: none; transition: all 0.2s ease;

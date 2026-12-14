@@ -156,6 +156,7 @@ async function main() {
         const el = document.getElementById('telemetry');
         return el && !el.textContent.includes('连接中');
       },
+      null,
       { timeout: 10000 },
     );
     await page.waitForTimeout(800);
@@ -206,6 +207,7 @@ async function main() {
         const tc = document.getElementById('term-container');
         return tc && tc.textContent.includes('LUCIOLA_PLAYWRIGHT_PTY_OK');
       },
+      null,
       { timeout: 8000 },
     );
     await page.waitForTimeout(300);
@@ -226,6 +228,7 @@ async function main() {
         const el = document.getElementById('telemetry');
         return el && !el.textContent.includes('连接中');
       },
+      null,
       { timeout: 10000 },
     );
     await page2.waitForTimeout(600);

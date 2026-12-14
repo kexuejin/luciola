@@ -46,6 +46,14 @@ export class RemoteTerminalPanel {
     this.resizeObserver.observe(container);
   }
 
+  _stripAnsi(text) {
+    return text
+      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+      .replace(/\x1b[@-Z\\-_]/g, '')
+      .replace(/\r(?!\n)/g, '');
+  }
+
   handlePtyPacket(buffer) {
     if (buffer.byteLength <= 5) return;
     const view = new DataView(buffer);
@@ -54,7 +62,7 @@ export class RemoteTerminalPanel {
     if (this.useXterm) {
       this.term.write(payload);
     } else if (this.pre) {
-      this.pre.textContent += decoder.decode(payload, { stream: true });
+      this.pre.textContent += this._stripAnsi(decoder.decode(payload, { stream: true }));
       this.pre.scrollTop = this.pre.scrollHeight;
     }
   }
