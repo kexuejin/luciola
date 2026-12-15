@@ -51,8 +51,10 @@ use crate::wan::wake::{SleepWakeDetector, WAKE_CHECK_INTERVAL, WAKE_PROBE_TIMEOU
 use crate::wan::{connect_wan, current_epoch, WanConfig};
 use luciola_proto::{ChannelType, RelayConfig};
 
-/// Default built-in Cloudflare Worker signaling endpoint.
-pub const DEFAULT_SIGNALING_ENDPOINT: &str = "wss://luciola-signaling.kexuejin.workers.dev/ws";
+/// Canonical production signaling endpoint (Cloudflare custom domain bound to the
+/// luciola-signaling Worker). The workers.dev hostname is a legacy deployment
+/// alias, not a fallback used by default.
+pub const DEFAULT_SIGNALING_ENDPOINT: &str = "wss://relay.diyunc.cc/ws";
 
 const TAG_APP_MESSAGE: u8 = 0x00;
 const TAG_INTERNAL_HELLO: u8 = 0x01;
@@ -2092,6 +2094,22 @@ fn save_trust_store(data_dir: &Path, store: &TrustStore) -> Result<(), std::io::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_policies_use_canonical_production_signaling_domain() {
+        assert_eq!(DEFAULT_SIGNALING_ENDPOINT, "wss://relay.diyunc.cc/ws");
+        assert_eq!(
+            NodeWanPolicy::default().signaling_endpoint,
+            DEFAULT_SIGNALING_ENDPOINT
+        );
+        let transport = NodeTransportPolicy::default();
+        assert_eq!(transport.wan.signaling_endpoint, DEFAULT_SIGNALING_ENDPOINT);
+        assert!(transport.enable_lan && transport.enable_overlay && transport.wan.enabled);
+        assert_ne!(
+            DEFAULT_SIGNALING_ENDPOINT,
+            "wss://luciola-signaling.kexuejin.workers.dev/ws"
+        );
+    }
 
     #[test]
     fn route_ranking_upgrades_wan_and_overlay_to_lan() {

@@ -21,7 +21,7 @@ async function waitFor(pred, timeoutMs = 5000) {
 
 test('WAN & Overlay helpers match UniFFI contract', () => {
   const endpoint = luciola.defaultSignalingEndpoint();
-  assert.ok(endpoint.startsWith('wss://'), `expected wss:// endpoint, got ${endpoint}`);
+  assert.equal(endpoint, 'wss://relay.diyunc.cc/ws');
 
   const seamless = luciola.defaultSeamlessTransportPolicy();
   assert.equal(seamless.enableLan, true);
