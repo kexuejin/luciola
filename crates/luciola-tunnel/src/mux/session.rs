@@ -42,8 +42,8 @@ impl MuxSession {
         let (p1_tx, p1_rx) = mpsc::channel::<Vec<u8>>(data_cap.max(64));
         let (data_tx, p3_rx) = mpsc::channel::<Vec<u8>>(data_cap.max(64));
         let metrics = Arc::new(LinkMetricsTracker::new(path_kind));
-        let media_out = MediaDatagramQueue::new(64, true, Some(metrics.clone()));
-        let (media_in_tx, media_in_rx) = mpsc::channel::<(u32, Vec<u8>)>(128);
+        let media_out = MediaDatagramQueue::new(1024, true, Some(metrics.clone()));
+        let (media_in_tx, media_in_rx) = mpsc::channel::<(u32, Vec<u8>)>(1024);
         let (req_tx, req_rx) = mpsc::channel::<OpenRequest>(cfg.max_channels.max(4));
         let (term, _) = watch::channel::<Option<u8>>(None);
         let inner = Arc::new(Inner {
