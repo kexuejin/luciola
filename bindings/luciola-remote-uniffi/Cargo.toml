@@ -19,5 +19,11 @@ path = "uniffi-bindgen.rs"
 
 [dependencies]
 uniffi = { version = "=0.29.4", features = ["cli"] }
+luciola = { path = "../../crates/luciola" }
+luciola-tunnel = { path = "../../crates/luciola-tunnel" }
 luciola-remote-proto = { path = "../../crates/luciola-remote-proto" }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "sync", "time"] }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+luciola-remote = { path = "../../crates/luciola-remote", default-features = false, features = ["pty", "hid"] }

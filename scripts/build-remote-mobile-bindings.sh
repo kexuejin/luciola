@@ -69,6 +69,41 @@ fi
 
 cd "$ROOT"
 
+resolve_target_dir() {
+  if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
+    printf '%s\n' "$CARGO_TARGET_DIR"
+    return
+  fi
+  local meta_dir
+  meta_dir="$(cargo metadata --format-version 1 --no-deps 2>/dev/null | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')"
+  if [[ -n "$meta_dir" ]]; then
+    printf '%s\n' "$meta_dir"
+  else
+    printf '%s\n' "$ROOT/target"
+  fi
+}
+
+TARGET_DIR="$(resolve_target_dir)"
+HOST_CDYLIB=""
+
+ensure_host_unstripped_cdylib() {
+  if [[ -n "$HOST_CDYLIB" && -f "$HOST_CDYLIB" ]]; then
+    return
+  fi
+  echo "==> [Bindgen] Building unstripped host cdylib (release profile strips UNIFFI_META symbols)"
+  cargo build -p luciola-remote-uniffi
+  for ext in dylib so dll; do
+    if [[ -f "$TARGET_DIR/debug/libluciola_remote_uniffi.$ext" ]]; then
+      HOST_CDYLIB="$TARGET_DIR/debug/libluciola_remote_uniffi.$ext"
+      break
+    fi
+  done
+  [[ -n "$HOST_CDYLIB" && -f "$HOST_CDYLIB" ]] || {
+    echo "FAIL: unstripped host cdylib not found under $TARGET_DIR/debug/" >&2
+    exit 1
+  }
+}
+
 if [[ "$DO_ANDROID" -eq 1 ]]; then
   echo "==> [Android] Building arm64-v8a libluciola_remote_uniffi.so + Kotlin bindings"
   command -v cargo-ndk >/dev/null 2>&1 || {
@@ -76,13 +111,20 @@ if [[ "$DO_ANDROID" -eq 1 ]]; then
     exit 2
   }
   ANDROID_OUT="$OUT_BASE/android"
+  rm -rf "$ANDROID_OUT/kotlin"
   mkdir -p "$ANDROID_OUT/jniLibs" "$ANDROID_OUT/kotlin"
   cargo ndk -t arm64-v8a -o "$ANDROID_OUT/jniLibs" build -p luciola-remote-uniffi --release
   SO_PATH="$ANDROID_OUT/jniLibs/arm64-v8a/libluciola_remote_uniffi.so"
   [[ -f "$SO_PATH" ]] || { echo "FAIL: missing $SO_PATH" >&2; exit 1; }
 
+  ensure_host_unstripped_cdylib
   cargo run -p luciola-remote-uniffi --bin uniffi-bindgen-remote -- \
-    generate --library "$SO_PATH" --language kotlin --out-dir "$ANDROID_OUT/kotlin"
+    generate --library "$HOST_CDYLIB" --crate luciola_remote_uniffi --language kotlin --out-dir "$ANDROID_OUT/kotlin"
+  KT_OUT="$ANDROID_OUT/kotlin/uniffi/luciola_remote_uniffi/luciola_remote_uniffi.kt"
+  [[ -f "$KT_OUT" ]] || {
+    echo "FAIL: Kotlin binding not generated at $KT_OUT" >&2
+    exit 1
+  }
   echo "    OK: Android .so + Kotlin bindings staged under $ANDROID_OUT"
 
   if [[ -n "$FIREFLY_ROOT" ]]; then
@@ -99,19 +141,27 @@ if [[ "$DO_IOS" -eq 1 ]]; then
   command -v xcodebuild >/dev/null 2>&1 || { echo "FAIL: xcodebuild required for --ios" >&2; exit 2; }
   IOS_OUT="$OUT_BASE/ios"
   HEADERS_DIR="$IOS_OUT/headers"
-  rm -rf "$IOS_OUT/LuciolaRemoteUniFFI.xcframework" "$HEADERS_DIR"
-  mkdir -p "$IOS_OUT" "$HEADERS_DIR"
+  rm -rf "$IOS_OUT/LuciolaRemoteUniFFI.xcframework" "$IOS_OUT/swift-gen" "$HEADERS_DIR"
+  mkdir -p "$IOS_OUT" "$HEADERS_DIR/LuciolaRemoteUniFFI"
 
   IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build -p luciola-remote-uniffi --release --target aarch64-apple-ios
   IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build -p luciola-remote-uniffi --release --target aarch64-apple-ios-sim
 
-  IOS_LIB="$ROOT/target/aarch64-apple-ios/release/libluciola_remote_uniffi.a"
-  SIM_LIB="$ROOT/target/aarch64-apple-ios-sim/release/libluciola_remote_uniffi.a"
-  cargo run -p luciola-remote-uniffi --bin uniffi-bindgen-remote -- \
-    generate --library "$IOS_LIB" --language swift --out-dir "$IOS_OUT/swift-gen"
+  IOS_LIB="$TARGET_DIR/aarch64-apple-ios/release/libluciola_remote_uniffi.a"
+  SIM_LIB="$TARGET_DIR/aarch64-apple-ios-sim/release/libluciola_remote_uniffi.a"
+  [[ -f "$IOS_LIB" ]] || { echo "FAIL: missing $IOS_LIB" >&2; exit 1; }
+  [[ -f "$SIM_LIB" ]] || { echo "FAIL: missing $SIM_LIB" >&2; exit 1; }
 
-  cp "$IOS_OUT/swift-gen/"*.h "$HEADERS_DIR/"
-  cp "$IOS_OUT/swift-gen/"*.modulemap "$HEADERS_DIR/module.modulemap"
+  ensure_host_unstripped_cdylib
+  cargo run -p luciola-remote-uniffi --bin uniffi-bindgen-remote -- \
+    generate --library "$HOST_CDYLIB" --crate luciola_remote_uniffi --language swift --out-dir "$IOS_OUT/swift-gen"
+  [[ -f "$IOS_OUT/swift-gen/luciola_remote_uniffi.swift" ]] || {
+    echo "FAIL: Swift binding not generated under $IOS_OUT/swift-gen" >&2
+    exit 1
+  }
+
+  cp "$IOS_OUT/swift-gen/"*.h "$HEADERS_DIR/LuciolaRemoteUniFFI/"
+  cp "$IOS_OUT/swift-gen/"*.modulemap "$HEADERS_DIR/LuciolaRemoteUniFFI/module.modulemap"
   cp "$IOS_OUT/swift-gen/luciola_remote_uniffi.swift" "$IOS_OUT/luciola_remote_uniffi.swift"
 
   xcodebuild -create-xcframework \
@@ -122,9 +172,12 @@ if [[ "$DO_IOS" -eq 1 ]]; then
 
   if [[ -n "$FIREFLY_ROOT" ]]; then
     mkdir -p "$FIREFLY_ROOT/apps/ios/Vendor"
-    rm -rf "$FIREFLY_ROOT/apps/ios/Vendor/LuciolaRemoteUniFFI.xcframework"
+    rm -rf "$FIREFLY_ROOT/apps/ios/Vendor/LuciolaRemoteUniFFI.xcframework" \
+      "$FIREFLY_ROOT/apps/ios/Vendor/LuciolaRemoteUniFFIHeaders" \
+      "$FIREFLY_ROOT/apps/ios/Vendor/luciola_remote_uniffiFFI.h" \
+      "$FIREFLY_ROOT/apps/ios/Vendor/luciola_remote_uniffiFFI.modulemap"
     cp -R "$IOS_OUT/LuciolaRemoteUniFFI.xcframework" "$FIREFLY_ROOT/apps/ios/Vendor/"
-    cp "$IOS_OUT/luciola_remote_uniffi.swift" "$FIREFLY_ROOT/apps/ios/Firefly/Engine/luciola_remote_uniffi.swift"
+    cp "$IOS_OUT/luciola_remote_uniffi.swift" "$FIREFLY_ROOT/apps/ios/Vendor/luciola_remote_uniffi.swift"
     echo "    OK: Installed iOS remote bindings into $FIREFLY_ROOT/apps/ios"
   fi
 fi

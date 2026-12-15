@@ -905,8 +905,12 @@ dependencies = [
 name = "luciola-remote-uniffi"
 version = "0.19.0"
 dependencies = [
+ "luciola",
+ "luciola-remote",
  "luciola-remote-proto",
+ "luciola-tunnel",
  "thiserror 2.0.21",
+ "tokio",
  "uniffi",
 ]
 

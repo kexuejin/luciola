@@ -9,8 +9,12 @@
 //! to native hardware decoders (`MediaCodec` on Android, `VideoToolbox` /
 //! `AVSampleBufferDisplayLayer` on iOS).
 
+mod client;
 mod nal;
 
+pub use client::{
+    derive_ed25519_fingerprint, derive_ed25519_pubkey_hex, NativeRemoteClient,
+};
 pub use nal::{parse_annex_b_access_unit, FfiParsedVideoUnit};
 
 use luciola_remote_proto::{
@@ -23,14 +27,16 @@ use std::sync::{Arc, Mutex};
 
 uniffi::setup_scaffolding!();
 
-const MAX_CONTROL_FRAME_BYTES: usize = 256 * 1024;
-const MAX_PTY_FRAME_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_CONTROL_FRAME_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_PTY_FRAME_BYTES: usize = 1024 * 1024;
 
 /// FFI-safe error surfaced to Android/iOS controllers.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum RemoteFfiError {
     #[error("invalid argument: {reason}")]
     InvalidArgument { reason: String },
+    #[error("connection failed: {reason}")]
+    ConnectionFailed { reason: String },
     #[error("protocol error: {reason}")]
     Protocol { reason: String },
     #[error("session closed")]
