@@ -749,7 +749,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
 name = "luciola"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "aes-gcm",
  "curve25519-dalek",
@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-cli"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "clap",
  "luciola",
@@ -803,11 +803,11 @@ dependencies = [
 
 [[package]]
 name = "luciola-ip"
-version = "0.19.0"
+version = "0.19.1"
 
 [[package]]
 name = "luciola-net"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola-ip",
  "luciola-proto",
@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-node"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola",
  "luciola-ip",
@@ -839,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-proto"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "rand 0.8.8",
  "serde",
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-remote"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola",
  "luciola-remote-hid",
@@ -866,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-remote-hid"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola-remote-proto",
  "thiserror 2.0.21",
@@ -875,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-remote-proto"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -884,7 +884,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-remote-pty"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola-remote-proto",
  "portable-pty",
@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-remote-screen"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "cc",
  "luciola-remote-proto",
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-remote-uniffi"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola-remote-proto",
  "thiserror 2.0.21",
@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-remote-web"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "ed25519-dalek",
  "futures-util",
@@ -939,7 +939,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-signaling"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "clap",
  "ed25519-dalek",
@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-transfer"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola",
  "luciola-proto",
@@ -968,7 +968,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-tunnel"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola",
  "luciola-proto",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "luciola-uniffi"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "luciola",
  "luciola-ip",

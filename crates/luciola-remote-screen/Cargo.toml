@@ -13,8 +13,8 @@ default = ["macos-virtual-display"]
 macos-virtual-display = []
 
 [dependencies]
-luciola-remote-proto = { path = "../luciola-remote-proto", version = "0.19.0" }
+luciola-remote-proto = { path = "../luciola-remote-proto", version = "0.19.1" }
 thiserror = { workspace = true }
 
-[target.'cfg(target_os = "macos")'.build-dependencies]
+[build-dependencies]
 cc = "1"

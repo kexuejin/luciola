@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "io.github.kexuejin"
-version = "0.19.0"
+version = "0.19.1"
 
 repositories {
     // Official registries are always authoritative and always resolved first:
